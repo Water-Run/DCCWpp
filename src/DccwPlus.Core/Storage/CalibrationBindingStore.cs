@@ -29,10 +29,11 @@ public sealed class CalibrationBindingStore(string root)
 {
     private readonly string _directory = Path.Combine(Path.GetFullPath(root), "display-bindings");
     private string FileFor(string key) => Path.Combine(_directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".json");
-    public void Save(CalibrationBinding binding)
+    public void Save(CalibrationBinding binding, Action? beforePublish = null)
     {
         Validate(binding);
-        AtomicFile.Write(FileFor(binding.PersistenceKey), JsonSerializer.SerializeToUtf8Bytes(binding, ProfilePreviewStore.Json));
+        AtomicFile.Write(FileFor(binding.PersistenceKey), JsonSerializer.SerializeToUtf8Bytes(binding, ProfilePreviewStore.Json),
+            beforePublish: beforePublish);
     }
     public CalibrationBinding Remove(string persistenceKey, Action? beforeRemove = null)
     {

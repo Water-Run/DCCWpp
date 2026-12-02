@@ -17,7 +17,8 @@ public sealed record GammaProfileSelection(string? ProfileName, string? ProfileS
         && ProfileScope == state.ProfileScope && SelectedProfileScope == state.SelectedProfileScope;
 }
 
-public sealed record BindingSaveIntent(string? PreviousProfileName);
+public sealed record BindingSaveIntent(string? PreviousProfileName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreviousBindingSha256 = null);
 public sealed record GammaCalibrationSession
 {
     public int SchemaVersion { get; init; } = 1;

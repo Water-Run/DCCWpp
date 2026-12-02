@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using DccwPlus.Core.Calibration;
 using DccwPlus.Core.Localization;
@@ -21,8 +22,13 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
     // Called by the worker while it holds the display mutation lock, before committing the ICC.
     public BindingSaveIntent? CaptureIntent(GammaCalibrationSession session)
     {
-        if (session.UndoOf is not null || session.Original.PersistenceKey is not { } key) return null;
-        try { return new(FindBinding(key)?.ProfileName); }
+        if (session.Original.PersistenceKey is not { } key) return null;
+        try
+        {
+            var previous = FindBinding(key);
+            return previous is null ? new(null)
+                : new(previous.ProfileName, BindingFingerprint(previous, includeRestorePreference: session.UndoOf is not null));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { return null; }
     }
@@ -57,7 +63,7 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
         }
         catch (PresetOperationException ex)
         {
-            result = (ex.Code == "preset_library_busy" ? "pending" : "failed", ex.Code);
+            result = (ex.Code switch { "preset_library_busy" => "pending", "binding_changed" => "unchanged", _ => "failed" }, ex.Code);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
@@ -84,12 +90,13 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
             || !ProfilePreviewPolicy.EqualName(display.ProfileName, profile))
             throw new ProfilePreviewException("profile_selection_changed", new LocalizationService()["ProfileChangedBeforeSave"]);
 
-        var previous = FindBinding(display.PersistenceKey!);
+        string key = display.PersistenceKey!;
+        var previous = FindBinding(key);
         bool alreadySaved = ProfilePreviewPolicy.EqualName(previous?.ProfileName, profile);
-        if (replay && !alreadySaved)
+        if (!alreadySaved)
         {
-            if (session.BindingIntent is null) return ("unchanged", "binding_intent_unavailable");
-            if (!ProfilePreviewPolicy.EqualName(session.BindingIntent.PreviousProfileName, previous?.ProfileName))
+            if (replay && session.BindingIntent is null) return ("unchanged", "binding_intent_unavailable");
+            if (session.BindingIntent is { } intent && !MatchesBindingIntent(intent, previous, includeRestorePreference: false))
                 return ("unchanged", "binding_changed");
         }
 
@@ -101,22 +108,24 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
             || !string.Equals(previous.ProfileSha256, hash, StringComparison.OrdinalIgnoreCase)
             || (previous.ProfileDeviceSha256 is { } savedDevice && !string.Equals(savedDevice, profileDevice, StringComparison.OrdinalIgnoreCase))))
             return ("unchanged", "binding_changed");
+        RequireUnchangedBinding(key, previous);
         if (replay) EnsurePreset(session.Preset);
         if (alreadySaved)
         {
-            if (previous!.ProfileDeviceSha256 is null) _bindings.Save(previous with { ProfileDeviceSha256 = profileDevice });
+            if (previous!.ProfileDeviceSha256 is null)
+                _bindings.Save(previous with { ProfileDeviceSha256 = profileDevice }, () => RequireUnchangedBinding(key, previous));
             return ("saved", null);
         }
 
         _bindings.Save(new()
         {
-            PersistenceKey = display.PersistenceKey!, IdentityKind = display.PersistenceKind!, DisplayName = display.Name,
+            PersistenceKey = key, IdentityKind = display.PersistenceKind!, DisplayName = display.Name,
             PresetId = session.Preset.Id, ProfileName = profile, ProfileSha256 = hash, ProfileDeviceSha256 = profileDevice,
             Ramp = session.Candidate.Copy(), OriginalRamp = session.Original.Ramp.Copy(),
             RestoreEnabled = previous is { RestoreEnabled: true }
                 && string.Equals(ReadBindingProfileDevice(previous), profileDevice, StringComparison.OrdinalIgnoreCase),
             SavedAt = DateTimeOffset.UtcNow
-        });
+        }, () => RequireUnchangedBinding(key, previous));
         return ("saved", null);
     }
 
@@ -153,11 +162,17 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
             || !ProfilePreviewPolicy.EqualName(undo.Original.ProfileName, source.InstalledProfile))
             throw new InvalidDataException("The undo record does not match the saved calibration.");
 
-        IccAssociationBackup? association = null;
+        if ((undo.BindingIntent is { } intent && !MatchesBindingIntent(intent, binding, includeRestorePreference: true))
+            || binding.PresetId != source.Preset.Id || !binding.Ramp.Matches(source.Candidate)
+            || (binding.OriginalRamp is { } originalRamp && !originalRamp.Matches(source.Original.Ramp)))
+            return ("unchanged", "binding_changed");
+        var association = readAssociation(source);
+        if (association.CandidateHash is { } hash && !string.Equals(binding.ProfileSha256, hash, StringComparison.OrdinalIgnoreCase))
+            return ("unchanged", "binding_changed");
         if (binding.ProfileDeviceSha256 is { } device)
         {
             string? sourceDevice = source.Original.ProfileDeviceSha256
-                ?? WindowsDisplayService.HashProfileDeviceKey((association = readAssociation(source)).DeviceKey);
+                ?? WindowsDisplayService.HashProfileDeviceKey(association.DeviceKey);
             if (!string.Equals(device, sourceDevice, StringComparison.OrdinalIgnoreCase)) return ("unchanged", "binding_changed");
         }
         if (replay)
@@ -168,16 +183,36 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
                 || (previous.SelectedProfileScope is not null && display.SelectedProfileScope != previous.SelectedProfileScope)
                 || !ProfilePreviewPolicy.EqualName(display.ProfileName, undo.InstalledProfile))
                 return ("unchanged", "profile_selection_changed");
-            var backup = association ?? readAssociation(source);
-            VerifyProfileDevice(display, backup);
-            if (!ProfilePreviewPolicy.EqualName(backup.EffectiveDefault, previous.ProfileName))
+            VerifyProfileDevice(display, association);
+            if (!ProfilePreviewPolicy.EqualName(association.EffectiveDefault, previous.ProfileName))
                 throw new InvalidDataException("The restored profile does not match the saved association.");
             if (previous.ProfileName is { } profile)
-                WindowsGammaCalibrationBackend.VerifyProfileFingerprint(profile, backup.EffectiveDefaultHash, readInstalledHash);
+                WindowsGammaCalibrationBackend.VerifyProfileFingerprint(profile, association.EffectiveDefaultHash, readInstalledHash);
             RequireStableTarget(undo, replay: true, display);
         }
-        _bindings.Remove(binding.PersistenceKey);
+        try { _bindings.Remove(binding.PersistenceKey, () => RequireUnchangedBinding(binding.PersistenceKey, binding)); }
+        catch (KeyNotFoundException) { return ("unchanged", "binding_changed"); }
         return ("removed", null);
+    }
+
+    private static string BindingFingerprint(CalibrationBinding binding, bool includeRestorePreference)
+    {
+        // A save carries the current opt-in forward. An undo removes the binding and must respect any edit to it.
+        if (!includeRestorePreference) binding = binding with { RestoreEnabled = false };
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(binding, ProfilePreviewStore.Json)));
+    }
+
+    private static bool MatchesBindingIntent(BindingSaveIntent intent, CalibrationBinding? binding, bool includeRestorePreference) =>
+        ProfilePreviewPolicy.EqualName(intent.PreviousProfileName, binding?.ProfileName)
+        && (intent.PreviousBindingSha256 is null || binding is not null
+            && string.Equals(intent.PreviousBindingSha256, BindingFingerprint(binding, includeRestorePreference), StringComparison.OrdinalIgnoreCase));
+
+    private void RequireUnchangedBinding(string key, CalibrationBinding? expected)
+    {
+        string? expectedHash = expected is null ? null : BindingFingerprint(expected, includeRestorePreference: true);
+        var intent = new BindingSaveIntent(expected?.ProfileName, expectedHash);
+        if (!MatchesBindingIntent(intent, FindBinding(key), includeRestorePreference: true))
+            throw new PresetOperationException("binding_changed", "The display binding changed before the calibration record could be updated.");
     }
 
     private DisplayInfo ReadTarget(GammaCalibrationSession session, bool replay)

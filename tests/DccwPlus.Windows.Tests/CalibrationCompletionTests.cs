@@ -173,6 +173,117 @@ public sealed class CalibrationCompletionTests : IDisposable
     }
 
     [Fact]
+    public void ARewrittenBindingWithTheSameProfileIsNotReplacedDuringReplay()
+    {
+        var previous = Existing("DCCWPlus-previous.icc");
+        _bindings.Save(previous);
+        var captured = _session with { BindingIntent = _service.CaptureIntent(_session) };
+        _sessions.Save(captured);
+        var newer = previous with { PresetId = Guid.NewGuid() };
+        _bindings.Save(newer);
+
+        var result = _service.CompleteLocked(_sessions.Load(captured.Id), replay: true);
+
+        Assert.Equal("unchanged", result.BindingStatus);
+        Assert.Equal("binding_changed", result.BindingReasonCode);
+        Assert.Equal(newer.PresetId, Assert.Single(_bindings.List()).PresetId);
+        Assert.Empty(_presets.List().Presets);
+    }
+
+    [Fact]
+    public void PendingSaveCarriesTheLatestOptInForTheSamePreviousBinding()
+    {
+        var previous = Existing("DCCWPlus-previous.icc") with
+        {
+            ProfileDeviceSha256 = WindowsDisplayService.HashProfileDeviceKey(DeviceKey), RestoreEnabled = false
+        };
+        _bindings.Save(previous);
+        var captured = _session with { BindingIntent = _service.CaptureIntent(_session) };
+        _bindings.Save(previous with { RestoreEnabled = true });
+
+        var result = _service.CompleteLocked(captured, replay: true);
+
+        Assert.Equal("saved", result.BindingStatus);
+        var saved = Assert.Single(_bindings.List());
+        Assert.Equal(_session.InstalledProfile, saved.ProfileName);
+        Assert.True(saved.RestoreEnabled);
+    }
+
+    [Fact]
+    public void BindingEditDuringIccReadbackStopsLocalRecordPublication()
+    {
+        var previous = Existing("DCCWPlus-previous.icc");
+        _bindings.Save(previous);
+        var captured = _session with { BindingIntent = _service.CaptureIntent(_session) };
+        var edited = previous with { RestoreEnabled = true, SavedAt = previous.SavedAt.AddSeconds(1) };
+        _readHash = _ => { _bindings.Save(edited); return ProfileHash; };
+
+        var result = _service.CompleteLocked(captured, replay: true);
+
+        Assert.Equal("unchanged", result.BindingStatus);
+        Assert.Equal("binding_changed", result.BindingReasonCode);
+        var retained = Assert.Single(_bindings.List());
+        Assert.Equal(edited.ProfileName, retained.ProfileName);
+        Assert.Equal(edited.SavedAt, retained.SavedAt);
+        Assert.True(retained.RestoreEnabled);
+        Assert.Empty(_presets.List().Presets);
+    }
+
+    [Theory]
+    [InlineData("preset")]
+    [InlineData("curve")]
+    [InlineData("profile-hash")]
+    public void LegacyUndoKeepsABindingThatNoLongerDescribesTheOriginalCalibration(string changed)
+    {
+        _sessions.Save(_session with { BindingStatus = "saved" });
+        var binding = Existing(_session.InstalledProfile!);
+        _bindings.Save(changed switch
+        {
+            "preset" => binding with { PresetId = Guid.NewGuid() },
+            "curve" => binding with { Ramp = GammaRamp.Identity() },
+            _ => binding with { ProfileSha256 = new string('C', 64) }
+        });
+
+        var result = _service.CompleteLocked(CreateUndo(), replay: false);
+
+        Assert.Equal("unchanged", result.BindingStatus);
+        Assert.Equal("binding_changed", result.BindingReasonCode);
+        Assert.Single(_bindings.List());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndoOnlyRemovesTheRecordedBindingWhenItHasNotBeenEdited(bool edited)
+    {
+        _sessions.Save(_session with { BindingStatus = "saved" });
+        var binding = Existing(_session.InstalledProfile!) with { RestoreEnabled = true };
+        _bindings.Save(binding);
+        var undo = CreateUndo();
+        undo = undo with { BindingIntent = _service.CaptureIntent(undo) };
+        if (edited) _bindings.Save(binding with { RestoreEnabled = false });
+
+        var result = _service.CompleteLocked(undo, replay: false);
+
+        Assert.Equal(edited ? "unchanged" : "removed", result.BindingStatus);
+        Assert.Equal(edited ? "binding_changed" : null, result.BindingReasonCode);
+        Assert.Equal(edited ? 1 : 0, _bindings.List().Count);
+    }
+
+    private GammaCalibrationSession CreateUndo() => _session with
+    {
+        Id = Guid.NewGuid(),
+        Original = _session.Original with
+        {
+            ProfileName = _session.InstalledProfile, ProfileScope = "current-user", SelectedProfileScope = "current-user"
+        },
+        UndoOf = _session.Id,
+        Candidate = _session.Original.Ramp,
+        InstalledProfile = _session.Original.ProfileName,
+        BindingIntent = null
+    };
+
+    [Fact]
     public void DisconnectedDisplayCanCompleteAfterReconnectingOnTheSamePath()
     {
         var connected = _displays.Items;

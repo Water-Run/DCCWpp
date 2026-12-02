@@ -60,5 +60,8 @@ public sealed class GammaCalibrationStore(string root) : IGammaCalibrationJourna
             throw new InvalidDataException("The saved candidate does not match its calibration intent.");
         if (session.InstalledProfile is not null) IccProfileInspector.ValidateFileName(session.InstalledProfile);
         if (session.BindingIntent?.PreviousProfileName is { } previousProfile) IccProfileInspector.ValidateFileName(previousProfile);
+        if (session.BindingIntent is { PreviousBindingSha256: { } digest } intent
+            && (intent.PreviousProfileName is null || !ProfilePreviewPolicy.IsHash(digest)))
+            throw new InvalidDataException("Invalid previous binding fingerprint.");
     }
 }

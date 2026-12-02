@@ -154,6 +154,8 @@ dccwpp.exe calibration compare before.json after.json --json
 
 `bindingStatus: pending` 表示显示事务已经确认，本地预设或自动恢复绑定仍待完成。`calibration recover <session-id>` 可再次处理。常规保存会核对目标、当前 ICC、文件摘要和确认时保存的旧绑定。记录已存在时保留其恢复开关和保存时间。用户通过 GUI 或 CLI 移除绑定、删除预设或更改待清理的撤回绑定时，之前的写入意图会结束。旧日志缺少意图且没有已写入的记录时，以 `binding_intent_unavailable` 结束检查。若显示器断开或仍有中断预览，命令返回退出码 4，确认状态仍可通过 `calibration status` 查询。
 
+新确认日志记录旧绑定的内容摘要。补写时发现同名绑定的预设、曲线或其他内容已更改，会保留目前的记录，并返回 `binding_changed`。保存补写沿用同一旧绑定当前的登录恢复开关。撤回补写在移除前也核对恢复开关及原确认曲线，旧日志继续使用已记录的证据。
+
 确认回执错误或超时后，`calibration confirm` 会核对会话日志。日志已记录 `confirmed` 时，返回该结果及当前 `bindingStatus`。需要再次检查本地记录时，使用同一会话 ID 查询或恢复。
 
 保存、撤回和逐屏恢复都在确认日志写入临时文件后、发布 `confirmed` 前核对目标、逻辑曲线、有效 ICC 及作用域，再核对预览期限与当前权限。核对还包括保存或恢复所用 ICC 的摘要，以及事务当前记录的系统默认 ICC 关联和摘要。撤回也核对每用户默认关联，即使 Windows 当前选用系统作用域。发现关联、文件或曲线变化时进入回滚。保存和撤回的 CLI 返回退出码 4，可能报告 `profile_selection_changed`、`profile_file_changed` 或 `profile_file_unavailable`。用 `calibration status` 查看是否仍需恢复。[Windows 的作用域查询](https://learn.microsoft.com/windows/win32/api/icm/nf-icm-colorprofilegetdisplayuserscope)
