@@ -107,6 +107,8 @@ dccwpp bindings restore --dry-run --json
 
 Windows 提供足够的活动路径和桌面几何信息时，采样还会记录 `topologySha256`。摘要涵盖全桌面的目标和源、分辨率、位置、刷新率及色彩模式，即使只返回某一屏的采样。旧采样没有该字段时仍可比较逐屏证据。
 
+逐屏的 `profileDevice.status` 记录配置设备为 `unique`、`shared` 或 `unavailable`。设备唯一时，`profileDevice.sha256` 提供设备标识摘要。共享判断涵盖全桌面，即使只采集目标屏。报告的 `windowsCalibrationLoaderEnabled` 记录 Windows 的校准加载器设置。采样期间检测到设置变化时返回 `capture_state_changed`。
+
 两轮 ICC 文件和逻辑曲线读回之间、以及最后一轮读回之后，采样都会重新核对全桌面的活动路径、配置设备、生效的 ICC 关联及会话类型。即使两次曲线或文件摘要相同，检测到上述变化也会返回退出码 4 和 `capture_state_changed`。按会话和按屏核对已保存校准都使用这套生效状态的采样逻辑。[Windows 活动显示路径](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig)
 
 `calibration capture` 还在两轮读回中分别从 Windows 查询 `profileDefaults.currentUser` 和 `profileDefaults.systemWide`。这两个条目各自记录 `status`、`profileName` 和 `profileSha256`。状态为 `read` 时表示读取到默认 ICC 的文件名，文件无法读取时摘要为 `null`。`not-found` 表示该作用域没有默认 ICC，`unavailable` 表示无法查询。每用户范围无默认 ICC、实际回退到系统范围时，仍会单独记录两个范围。若查询结果与同轮的生效状态不一致，或两轮之间检测到默认 ICC 变化，命令返回 `capture_state_changed`。[Windows 默认 ICC 查询](https://learn.microsoft.com/en-us/windows/win32/api/icm/nf-icm-colorprofilegetdisplaydefault)
@@ -127,6 +129,8 @@ dccwpp.exe calibration compare before.json after.json --json
 比对按 `displayId` 配对，逐屏返回 `profileStatus`、`logicalRampStatus` 和前后原始条目。只有一侧有条目时报告 `before-only` 或 `after-only`。检测到持久显示身份变化时报告 `identity-changed`。色彩模式或身份变化时不比较该屏的 ICC 和曲线。两次都明确无默认关联且作用域一致时，ICC 状态可以匹配。仅缺少摘要或无法查询时返回 `inconclusive`。
 
 逐屏的 `currentUserDefaultStatus` 和 `systemWideDefaultStatus` 分别核对对应作用域的文件名和摘要。即使 `profileStatus: matched`，任一作用域发生明确变化时，该屏仍报告 `changed`。任一份旧采样没有 `profileDefaults` 时，这两个比对字段为 `null`，该屏沿用原比较规则。
+
+`profileDeviceStatus` 核对两侧唯一设备的摘要，也能报告设备从独立变为共享。共用设备或无法识别时缺少唯一匹配证据，两侧都有设备状态时会反映在逐屏结果中。旧采样没有设备字段时，`profileDeviceStatus` 为 `null`。两侧都能读取校准加载器设置时，`sameCalibrationLoaderState` 报告其是否一致。设置变化使总结果为 `changed`，逐屏结果仍由各屏的证据决定。
 
 退出码 0 表示成功生成比较报告。`status: matched` 需要拓扑摘要、Windows build 与架构一致，并且两侧采样的显示器均有匹配的生效 ICC 和曲线证据。若两侧都记录了各作用域的默认 ICC，还需要两个作用域的比对结果均为 `matched`。`changed` 表示采样发现明确变化，其余情况为 `inconclusive`。若一份报告来自远程桌面而另一份来自本地，`sameSessionType` 为 `false`，整体比较为 `inconclusive`。旧报告缺少会话字段时，`sameSessionType` 为 `null`，其余字段沿用原比较规则。`colorAccuracyVerified` 固定为 false。
 

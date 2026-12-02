@@ -8,15 +8,19 @@ public sealed record CapturedProfileDefault(string Status, string? ProfileName =
 
 public sealed record CapturedProfileDefaults(CapturedProfileDefault CurrentUser, CapturedProfileDefault SystemWide);
 
+public sealed record CapturedProfileDevice(string Status, string? Sha256 = null);
+
 public sealed record DisplayCalibrationCapture(string DisplayId, string Name, bool IsPrimary, string ColorState,
     string? PersistenceKey, string? ProfileName, string? ProfileScope, string? SelectedProfileScope,
     string? ProfileQueryStatus, string? ProfileSha256, string CurveStatus, string? LogicalRampSha256,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapturedProfileDefaults? ProfileDefaults = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapturedProfileDefaults? ProfileDefaults = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapturedProfileDevice? ProfileDevice = null);
 
 public sealed record CalibrationCaptureReport(int SchemaVersion, DateTimeOffset CapturedAt, int WindowsBuild,
     string OsArchitecture, string Topology, IReadOnlyList<DisplayCalibrationCapture> Displays, string? TopologySha256 = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsRemoteSession = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActiveDisplayCount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActiveDisplayCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? WindowsCalibrationLoaderEnabled = null);
 
 public static class CalibrationCaptureCodec
 {
@@ -104,6 +108,10 @@ public static class CalibrationCaptureCodec
             || (display.LogicalRampSha256 is not null && display.CurveStatus != "logical_ramp_readable"))
             throw InvalidCapture();
         if (display.ProfileName is { } profile) IccProfileInspector.ValidateFileName(profile);
+        if (display.ProfileDevice is { } device
+            && (device.Status is not ("unique" or "shared" or "unavailable")
+                || (device.Status == "unique" ? !ProfilePreviewPolicy.IsHash(device.Sha256) : device.Sha256 is not null)))
+            throw InvalidCapture();
         if (display.ProfileDefaults is { } defaults)
         {
             ValidateProfileDefault(defaults.CurrentUser);

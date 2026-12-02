@@ -68,6 +68,19 @@ DCCW++ 是面向 Windows 11 的独立 WinUI 3 应用。首发目标是用户能�
 
 验收以独立的 SDR 显示器完成整轮校准、退出后恢复、确认后重新加载和恢复原关联为准。单独中断预览工作进程，确认向导保留恢复入口，CLI 返回 `recovery_required`，恢复后核对原曲线和 ICC。验证撤回已确认校准时，取消和超时可回到撤回前状态，确认可还原前一个 ICC、作用域和曲线。扩展桌面至少验证两台屏幕，确认另一屏的 ICC 和曲线保持原状。模拟测试覆盖失败分支，真实写入仅在人工实机验收中进行。
 
+实机测试前，从当前标准用户的本地会话用 `displays list` 取得目标 ID。填写候选构建、GPU 和驱动、显示器连接方式及实际观察。以下采集脚本调用只读 CLI。每次人工操作后，用相同的运行目录记录新的阶段。
+
+```powershell
+$cli = '.\artifacts\cli\win-x64\dccwpp.exe'
+$run = '.\artifacts\sdr-acceptance\single-display'
+./scripts/Record-SdrAcceptance.ps1 -CliPath $cli -RunDirectory $run -Stage baseline -DisplayId $id
+./scripts/Record-SdrAcceptance.ps1 -CliPath $cli -RunDirectory $run -Stage cancelled -DisplayId $id -VisualObservation $observation
+./scripts/Record-SdrAcceptance.ps1 -CliPath $cli -RunDirectory $run -Stage saved -DisplayId $id -CalibrationId $savedId
+./scripts/Record-SdrAcceptance.ps1 -CliPath $cli -RunDirectory $run -Stage signed-in -CompareWith saved -DisplayId $id -CalibrationId $savedId
+```
+
+每个阶段保存全桌面采样、目标诊断、恢复状态和可选的校准实时核对。取消、超时、异常退出恢复、撤回均可与 `baseline` 比对。重新登录或重连后确认显示 ID，并与 `saved` 比对。查看 `comparison.json` 的设备、两作用域 ICC、逻辑曲线和加载器设置。保存阶段允许目标屏改变，其他屏用 `summary.json` 的 `otherDisplays` 逐一核对。记录实际视觉表现和恢复结果后再判定验收。
+
 每个步骤前后都可用 `dccwpp calibration capture --json` 保存全桌面的只读报告。用 `dccwpp calibration compare <before.json> <after.json> --json` 核对拓扑、ICC 摘要、作用域及逻辑曲线。核对取消或撤回后是否恢复原关联时，使用含 `profileDefaults` 的前后采样，逐屏检查 `currentUserDefaultStatus` 和 `systemWideDefaultStatus`。检查未选屏时要求 `fullDesktopCoverage: true`，并检查该屏的结果。记录不可读或不支持的目标、会话原因码、Windows 设置所示配置及视觉观察。[采样与比对命令](CLI.md)
 
 在最后一次曲线读回时模拟另一屏断开或改变刷新率，以及所选屏切换 ICC 或配置设备。即使两次曲线读回相同，也应重新采样。用缺少配置设备证据的旧校准记录同时核对 `verify` 和向导，验证两者都只在原活动路径上比较。

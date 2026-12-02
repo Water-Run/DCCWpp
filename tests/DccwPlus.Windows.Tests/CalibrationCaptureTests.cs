@@ -47,6 +47,32 @@ public sealed class CalibrationCaptureTests
     }
 
     [Fact]
+    public void CaptureIncludesTheDeviceAndLoaderEvidenceEvenWhenOnlyOneDisplayIsRequested()
+    {
+        var target = Display() with { ProfileDeviceKey = @"\Registry\Machine\System\profile-device" };
+        var other = target with { Id = "fedcba9876543210", DeviceName = "Secondary",
+            ProfileDeviceKey = target.ProfileDeviceKey.ToUpperInvariant() };
+        DisplayProbe probe = new("extend", [target, other]);
+        var capture = new CalibrationCapture(() => probe, _ => GammaRamp.Identity(), _ => [1], readLoader: () => false);
+        var report = capture.Read(target.Id);
+        Assert.False(report.WindowsCalibrationLoaderEnabled);
+        Assert.Equal(new("shared"), Assert.Single(report.Displays).ProfileDevice);
+
+        probe = new("internal", [target]);
+        var device = Assert.Single(capture.Read(target.Id).Displays).ProfileDevice;
+        Assert.Equal(new("unique", WindowsDisplayService.HashProfileDeviceKey(target.ProfileDeviceKey)), device);
+    }
+
+    [Fact]
+    public void CaptureRejectsALoaderChangeWithoutAVisibleCurveChange()
+    {
+        int reads = 0;
+        var capture = new CalibrationCapture(() => new("internal", [Display()]), _ => GammaRamp.Identity(), _ => [1],
+            readLoader: () => ++reads == 1);
+        Assert.Equal("capture_state_changed", Assert.Throws<ProfilePreviewException>(() => capture.Read()).Code);
+    }
+
+    [Fact]
     public void CaptureReadsBothDefaultScopesAndDistinguishesFallbackFromAnExplicitUserDefault()
     {
         var display = Display() with { SelectedProfileScope = "current-user" };

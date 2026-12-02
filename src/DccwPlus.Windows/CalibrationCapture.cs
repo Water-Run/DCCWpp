@@ -16,20 +16,22 @@ public sealed class CalibrationCapture
     private readonly Func<string, byte[]> _readProfile;
     private readonly Func<bool> _isRemoteSession;
     private readonly Func<WindowsColorProfileQuery.Luid, uint, int, int, string?>? _readProfileDefault;
+    private readonly Func<bool?>? _readLoader;
 
     public CalibrationCapture() : this(new WindowsDisplayService().Probe,
         WindowsGammaCalibrationBackend.ReadRamp, InstalledProfileReader.ReadBytes, WindowsDisplaySession.IsRemote,
-        WindowsColorProfileQuery.ReadDefault) { }
+        WindowsColorProfileQuery.ReadDefault, WindowsGammaCalibrationBackend.ReadCalibrationLoader) { }
 
     internal CalibrationCapture(Func<DisplayProbe> probe, Func<string, GammaRamp> readRamp, Func<string, byte[]> readProfile,
         Func<bool>? isRemoteSession = null,
-        Func<WindowsColorProfileQuery.Luid, uint, int, int, string?>? readProfileDefault = null)
+        Func<WindowsColorProfileQuery.Luid, uint, int, int, string?>? readProfileDefault = null, Func<bool?>? readLoader = null)
     {
         _probe = probe;
         _readRamp = readRamp;
         _readProfile = readProfile;
         _isRemoteSession = isRemoteSession ?? (() => false);
         _readProfileDefault = readProfileDefault;
+        _readLoader = readLoader;
     }
 
     public CalibrationCaptureReport Read(string? displayId = null) => ReadEvidence(displayId, includeProfileDefaults: true).Report;
@@ -40,6 +42,8 @@ public sealed class CalibrationCapture
     private CalibrationCaptureEvidence ReadEvidence(string? displayId, bool includeProfileDefaults)
     {
         bool remote = _isRemoteSession();
+        var readLoader = includeProfileDefaults ? _readLoader : null;
+        bool? loader = readLoader?.Invoke();
         var before = _probe();
         if (_isRemoteSession() != remote) throw CaptureStateChanged();
         var displays = before.Displays.OrderBy(display => display.Id, StringComparer.Ordinal).ToArray();
@@ -52,12 +56,13 @@ public sealed class CalibrationCapture
         RequireUnchangedDisplayState(before.Topology, displays, remote);
         if (!samples.SequenceEqual(selected.Select(display => ReadDisplay(display, displays, remote, includeProfileDefaults).Sample)))
             throw CaptureStateChanged();
+        if (readLoader?.Invoke() != loader) throw CaptureStateChanged();
         // Equal file and ramp samples can still belong to an outdated path or default association.
         RequireUnchangedDisplayState(before.Topology, displays, remote);
 
         var report = new CalibrationCaptureReport(1, DateTimeOffset.UtcNow, Environment.OSVersion.Version.Build,
             RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(), before.Topology, samples,
-            WindowsDisplayService.ComputeTopologyHash(before.Topology, displays), remote, displays.Length);
+            WindowsDisplayService.ComputeTopologyHash(before.Topology, displays), remote, displays.Length, loader);
         return new(report, evidence, displays);
     }
 
@@ -94,9 +99,13 @@ public sealed class CalibrationCapture
             catch (Exception ex) when (ex is IOException or InvalidDataException or ProfilePreviewException) { curveStatus = "curve_read_failed"; }
         }
         var defaults = includeProfileDefaults ? ReadProfileDefaults(display, profileHash) : null;
+        string? deviceHash = WindowsDisplayService.HashProfileDeviceKey(display.ProfileDeviceKey);
+        var device = deviceHash is null ? new CapturedProfileDevice("unavailable")
+            : WindowsDisplayService.GetUniqueProfileDeviceKey(display, displays) is null ? new("shared")
+            : new("unique", deviceHash);
         var sample = new DisplayCalibrationCapture(display.Id, display.Name, display.IsPrimary, display.ColorState, display.PersistenceKey,
             display.ProfileName, display.ProfileScope, display.SelectedProfileScope, display.ProfileQueryStatus,
-            profileHash, curveStatus, rampHash, defaults);
+            profileHash, curveStatus, rampHash, defaults, device);
         return new(display, sample, logicalRamp);
     }
 

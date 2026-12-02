@@ -28,7 +28,7 @@ Display calibration and ICC preview require a local Windows session. In Remote D
 
 ### Verified development checkpoint
 
-Build `c4d5c95` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 471 unit and simulated-backend tests and 175 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46822084218)
+Build `467ea26` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 486 unit and simulated-backend tests and 175 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46826784667)
 
 | Validation environment | Verified behavior |
 | --- | --- |
@@ -97,7 +97,7 @@ If Windows disables the task by policy, `startup status` returns `DisabledByPoli
 
 Generate a UUID before starting a preview with `calibration preview`, `apply`, `calibration undo`, or `profiles preview` and pass it as `--request-id`. If the response is lost, use that UUID to check the session or retry the same command and arguments. Check the exit code and JSON `ok` field, then read the outcome fields in `data`. The [CLI reference](docs/CLI.md) covers command effects, transaction states, and exit codes.
 
-Save `calibration capture --json` output before and after a test. Capture reads the evidence twice and checks that the active paths, effective ICC associations, and session type still match after the final read. Use `dccwpp.exe calibration compare before.json after.json --json` to compare the effective ICC, the separate current-user and system-wide defaults, the logical curve, and display topology offline. For a whole-desktop match, check both `status: matched` and `fullDesktopCoverage: true`. Captures record whether the session is remote, and comparisons across known local and remote sessions report `inconclusive`.
+Save `calibration capture --json` output before and after a test. Use `dccwpp.exe calibration compare before.json after.json --json` to compare the configuration device, effective ICC, separate current-user and system-wide defaults, logical curve, display topology, and Windows calibration loader setting offline. For a whole-desktop match, check both `status: matched` and `fullDesktopCoverage: true`. Captures record whether the session is remote, and comparisons across known local and remote sessions report `inconclusive`. [Manual SDR acceptance steps](docs/ROADMAP.md#m1--03--sdr-实机闭环)
 
 `calibration verify` takes the session ID of a previously confirmed calibration and reads its current state. It checks the selected ICC association, the saved ICC fingerprint, and the logical curve. It can locate a uniquely identifiable display after its active path changes and checks any recorded Windows profile device before comparing the calibration. If an unfinished preview may have changed the display, verification reports `inconclusive` with `recovery_required`. Use `recovery status` to find the interrupted session, then verify after resolving it.
 

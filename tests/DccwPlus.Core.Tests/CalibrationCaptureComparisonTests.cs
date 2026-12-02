@@ -36,6 +36,45 @@ public sealed class CalibrationCaptureComparisonTests
     }
 
     [Theory]
+    [InlineData("unique", true, "matched")]
+    [InlineData("unique", false, "changed")]
+    [InlineData("shared", false, "changed")]
+    [InlineData("unavailable", false, "inconclusive")]
+    public void ProfileDeviceEvidenceCanDisagreeEvenWhenTheCurveAndIccMatch(string deviceStatus, bool sameDevice, string expected)
+    {
+        var before = Sample with { ProfileDevice = new("unique", Hash) };
+        var after = Sample with { ProfileDevice = new(deviceStatus, deviceStatus == "unique" ? sameDevice ? Hash : OtherHash : null) };
+
+        var result = CalibrationCaptureComparison.Compare(Report(before), Report(after));
+        Assert.Equal(expected, result.Status);
+        var display = Assert.Single(result.Displays);
+        Assert.Equal(expected, display.ProfileDeviceStatus);
+        Assert.Equal("matched", display.ProfileStatus);
+        Assert.Equal("matched", display.LogicalRampStatus);
+        Assert.Null(Assert.Single(CalibrationCaptureComparison.Compare(Report(Sample), Report(after)).Displays).ProfileDeviceStatus);
+    }
+
+    [Fact]
+    public void ASharedDeviceCannotConfirmIdentityAcrossCaptures()
+    {
+        var sample = Report(Sample with { ProfileDevice = new("shared") });
+        Assert.Equal("inconclusive", CalibrationCaptureComparison.Compare(sample, sample).Status);
+        var invalid = Report(Sample with { ProfileDevice = new("shared", Hash) });
+        Assert.Throws<InvalidDataException>(() => CalibrationCaptureComparison.Compare(invalid, sample));
+    }
+
+    [Fact]
+    public void WindowsCalibrationLoaderChangeIsReportedSeparatelyFromDisplayEvidence()
+    {
+        var report = Report(Sample) with { WindowsCalibrationLoaderEnabled = true };
+        var result = CalibrationCaptureComparison.Compare(report, report with { WindowsCalibrationLoaderEnabled = false });
+        Assert.Equal("changed", result.Status);
+        Assert.False(result.SameCalibrationLoaderState);
+        Assert.Equal("matched", Assert.Single(result.Displays).Status);
+        Assert.Null(CalibrationCaptureComparison.Compare(report, Report(Sample)).SameCalibrationLoaderState);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ChangedInactiveDefaultIsReportedEvenWhenTheEffectiveStateMatches(bool useSystemWide)

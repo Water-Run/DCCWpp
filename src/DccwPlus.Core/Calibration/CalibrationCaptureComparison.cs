@@ -2,11 +2,12 @@ namespace DccwPlus.Core.Calibration;
 
 public sealed record DisplayCaptureDifference(string DisplayId, string Status, string? ProfileStatus, string? LogicalRampStatus,
     DisplayCalibrationCapture? Before, DisplayCalibrationCapture? After,
-    string? CurrentUserDefaultStatus = null, string? SystemWideDefaultStatus = null);
+    string? CurrentUserDefaultStatus = null, string? SystemWideDefaultStatus = null, string? ProfileDeviceStatus = null);
 
 public sealed record CaptureComparisonResult(int SchemaVersion, string Status, string TopologyStatus,
     bool SameOsBuildAndArchitecture, DateTimeOffset BeforeCapturedAt, DateTimeOffset AfterCapturedAt,
-    IReadOnlyList<DisplayCaptureDifference> Displays, bool? SameSessionType = null, bool? FullDesktopCoverage = null)
+    IReadOnlyList<DisplayCaptureDifference> Displays, bool? SameSessionType = null, bool? FullDesktopCoverage = null,
+    bool? SameCalibrationLoaderState = null)
 {
     public bool ColorAccuracyVerified => false;
 }
@@ -30,12 +31,15 @@ public static class CalibrationCaptureComparison
         string topologyStatus = sameSessionType == false || before.Topology == "unknown" || after.Topology == "unknown" ? Inconclusive
             : before.Topology != after.Topology ? Changed : CompareHashes(before.TopologySha256, after.TopologySha256);
         bool sameOs = before.WindowsBuild == after.WindowsBuild && before.OsArchitecture == after.OsArchitecture;
-        string status = topologyStatus == Changed || displays.Any(display => display.Status is Changed or "identity-changed") ? Changed
+        bool? sameLoaderState = sameSessionType != false && before.WindowsCalibrationLoaderEnabled is bool beforeLoader
+            && after.WindowsCalibrationLoaderEnabled is bool afterLoader ? beforeLoader == afterLoader : null;
+        string status = topologyStatus == Changed || sameLoaderState == false
+            || displays.Any(display => display.Status is Changed or "identity-changed") ? Changed
             : topologyStatus == Matched && sameOs && displays.Length > 0 && displays.All(display => display.Status == Matched)
                 ? Matched : Inconclusive;
         bool? fullDesktopCoverage = CoversDesktop(before) & CoversDesktop(after);
         return new(1, status, topologyStatus, sameOs, before.CapturedAt, after.CapturedAt, displays, sameSessionType,
-            fullDesktopCoverage);
+            fullDesktopCoverage, sameLoaderState);
     }
 
     private static bool? CoversDesktop(CalibrationCaptureReport report) => report.ActiveDisplayCount is int count
@@ -56,10 +60,20 @@ public static class CalibrationCaptureComparison
         string curve = CompareHashes(before.LogicalRampSha256, after.LogicalRampSha256);
         string? currentUser = CompareProfileDefault(before.ProfileDefaults?.CurrentUser, after.ProfileDefaults?.CurrentUser);
         string? systemWide = CompareProfileDefault(before.ProfileDefaults?.SystemWide, after.ProfileDefaults?.SystemWide);
+        string? device = CompareProfileDevice(before.ProfileDevice, after.ProfileDevice);
         string status = before.IsPrimary != after.IsPrimary || profile == Changed || curve == Changed
-            || currentUser == Changed || systemWide == Changed ? Changed
-            : profile == Matched && curve == Matched && currentUser != Inconclusive && systemWide != Inconclusive ? Matched : Inconclusive;
-        return new(id, status, profile, curve, before, after, currentUser, systemWide);
+            || currentUser == Changed || systemWide == Changed || device == Changed ? Changed
+            : profile == Matched && curve == Matched && currentUser != Inconclusive && systemWide != Inconclusive
+                && device != Inconclusive ? Matched : Inconclusive;
+        return new(id, status, profile, curve, before, after, currentUser, systemWide, device);
+    }
+
+    private static string? CompareProfileDevice(CapturedProfileDevice? before, CapturedProfileDevice? after)
+    {
+        if (before is null || after is null) return null;
+        if (before.Status == "unavailable" || after.Status == "unavailable") return Inconclusive;
+        if (before.Status != after.Status) return Changed;
+        return CompareHashes(before.Sha256, after.Sha256);
     }
 
     private static string? CompareProfileDefault(CapturedProfileDefault? before, CapturedProfileDefault? after)

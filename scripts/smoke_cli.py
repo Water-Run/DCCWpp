@@ -113,6 +113,7 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     assert comparison["sameSessionType"] is None
     assert comparison["fullDesktopCoverage"] is None
     assert comparison["displays"][0]["currentUserDefaultStatus"] is None
+    assert comparison["displays"][0]["profileDeviceStatus"] is None
     defaults = dict(currentUser=dict(status="read", profileName="user.icc", profileSha256="C" * 64),
                     systemWide=dict(status="not-found"))
     scoped_sample = dict(sample, selectedProfileScope="system-wide", profileDefaults=defaults)
@@ -123,6 +124,15 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     difference = comparison["displays"][0]
     assert comparison["status"] == "changed" and difference["profileStatus"] == "matched"
     assert difference["currentUserDefaultStatus"] == "changed" and difference["systemWideDefaultStatus"] == "matched"
+    scoped_sample["profileDevice"] = dict(status="unique", sha256="C" * 64)
+    before_file.write_text(json.dumps(dict(capture, displays=[scoped_sample], windowsCalibrationLoaderEnabled=True)),
+                           encoding="utf-8")
+    scoped_sample["profileDevice"]["sha256"] = "D" * 64
+    after_file.write_text(json.dumps(dict(capture, displays=[scoped_sample], windowsCalibrationLoaderEnabled=False)),
+                          encoding="utf-8")
+    comparison = call(*compare_args)
+    assert comparison["status"] == "changed" and comparison["sameCalibrationLoaderState"] is False
+    assert comparison["displays"][0]["profileDeviceStatus"] == "changed"
     for active_count, full_coverage in ((1, True), (2, False)):
         scoped_capture = dict(capture, activeDisplayCount=active_count)
         for path in (before_file, after_file):
@@ -521,8 +531,12 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
             assert capture["windowsBuild"] > 0
             assert isinstance(capture["isRemoteSession"], bool)
             assert capture["activeDisplayCount"] >= 1
+            assert capture.get("windowsCalibrationLoaderEnabled") is None or isinstance(capture["windowsCalibrationLoaderEnabled"], bool)
             assert len(capture["displays"]) == 1 and capture["displays"][0]["displayId"] == display
             sample = capture["displays"][0]
+            device = sample["profileDevice"]
+            assert device["status"] in {"unique", "shared", "unavailable"}
+            assert (device["status"] == "unique") == (device["sha256"] is not None)
             for key in ("profileSha256", "logicalRampSha256"):
                 value = sample[key]
                 assert value is None or (len(value) == 64 and int(value, 16) >= 0)
