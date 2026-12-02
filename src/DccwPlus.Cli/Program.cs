@@ -155,8 +155,10 @@ internal static class Cli
                     Guid? requestId = request is null ? null : ParseRequestId(request);
                     var preset = CalibrationPreset.Create(new LocalizationService()["CliCalibrationPresetName"], options.ApplyTo(new()));
                     PresetCodec.Validate(preset);
-                    return await PreviewAsync(client, display, preset, PreviewSeconds(timeout), requestId, dryRun, json,
-                        inlineParameters: true);
+                    int seconds = PreviewSeconds(timeout);
+                    return dryRun ? PlanCalibrationPreview(client, display, preset, seconds, json, inlineParameters: true)
+                        : await StartCalibrationPreviewAsync(() => client.BeginAsync(display, preset, seconds,
+                            requestId: requestId, inlineParameters: true), json);
                 }
                 if (remaining.ElementAtOrDefault(1) == "undo")
                 {
@@ -279,9 +281,8 @@ internal static class Cli
                 int seconds = PreviewSeconds(timeout);
                 Guid presetId = ParseId(remaining[1]);
                 var client = new GammaPreviewClient(root, Path.Combine(AppContext.BaseDirectory, "dccwpp.exe"));
-                if (!dryRun && requestId is Guid replayId && client.FindByRequestId(replayId, display, presetId, seconds) is { } prior)
-                    return Success(SessionSummary(prior), json);
-                return await PreviewAsync(client, display, store.Get(presetId), seconds, requestId, dryRun, json);
+                return dryRun ? PlanCalibrationPreview(client, display, store.Get(presetId), seconds, json)
+                    : await StartCalibrationPreviewAsync(() => client.BeginPresetAsync(display, presetId, seconds, requestId), json);
             }
             throw new ArgumentException("Unknown command or option. Run dccwpp --help.");
         }
@@ -346,22 +347,26 @@ internal static class Cli
         return Failure(code, new LocalizationService()[messageKey], 4, json);
     }
 
-    private static async Task<int> PreviewAsync(GammaPreviewClient client, string displayId, CalibrationPreset preset,
-        int seconds, Guid? requestId, bool dryRun, bool json, bool inlineParameters = false)
+    private static async Task<int> StartCalibrationPreviewAsync(Func<Task<GammaCalibrationSession>> begin, bool json)
+    {
+        try { return Success(SessionSummary(await begin()), json); }
+        catch (ProfilePreviewException ex) when (ex.Code == "display_disconnected")
+        {
+            return Failure("not_found", ex.Message, 3, json);
+        }
+    }
+
+    private static int PlanCalibrationPreview(GammaPreviewClient client, string displayId, CalibrationPreset preset,
+        int seconds, bool json, bool inlineParameters = false)
     {
         try
         {
-            if (dryRun)
-            {
-                client.CheckCanPreview(displayId, preset);
-                if (inlineParameters) return Success(InlinePlan(), json);
-                return Success(new { presetId = preset.Id, displayId, backend = "sdr-gamma-icc",
-                    canPreview = true, requiresConfirmation = true, timeoutSeconds = seconds, changesDisplay = false }, json);
-            }
-            return Success(SessionSummary(await client.BeginAsync(displayId, preset, seconds, requestId: requestId,
-                inlineParameters: inlineParameters)), json);
+            client.CheckCanPreview(displayId, preset);
+            if (inlineParameters) return Success(InlinePlan(), json);
+            return Success(new { presetId = preset.Id, displayId, backend = "sdr-gamma-icc",
+                canPreview = true, requiresConfirmation = true, timeoutSeconds = seconds, changesDisplay = false }, json);
         }
-        catch (ProfilePreviewException ex) when (dryRun && ex.Code is ("sdr_path_blocked" or "mhc2_profile_blocked"))
+        catch (ProfilePreviewException ex) when (ex.Code is "sdr_path_blocked" or "mhc2_profile_blocked")
         {
             return Success(inlineParameters ? InlinePlan(ex.Code) : CalibrationPlan.BlockedByColorMode(preset.Id, displayId, ex.Code), json);
         }
@@ -391,12 +396,12 @@ internal static class Cli
         var observer = new PreviewSessionObserver(root);
         if (args[0] == "calibration")
         {
-            var (session, outcome) = await observer.ObserveCalibrationAsync(id, waitSeconds);
-            return Success(new { outcome, session = SessionSummary(session) }, json);
+            var (session, outcome, previewAvailable) = await observer.ObserveCalibrationAsync(id, waitSeconds);
+            return Success(new { outcome, previewAvailable, session = SessionSummary(session) }, json);
         }
 
-        var (profile, profileOutcome) = await observer.ObserveProfileAsync(id, waitSeconds);
-        return Success(new { outcome = profileOutcome, session = profile }, json);
+        var (profile, profileOutcome, profileAvailable) = await observer.ObserveProfileAsync(id, waitSeconds);
+        return Success(new { outcome = profileOutcome, previewAvailable = profileAvailable, session = profile }, json);
     }
 
     private static object SessionSummary(GammaCalibrationSession session) => new

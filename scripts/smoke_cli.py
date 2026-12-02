@@ -305,7 +305,7 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     assert not (data / "calibration-sessions" / dry_undo_id.hex).exists()
     replay_args = ("apply", copy["id"], "--display", "0123456789abcdef", "--request-id", str(interrupted_id))
     prior = call("calibration", "status", str(interrupted_id))
-    assert call("calibration", "observe", str(interrupted_id)) == dict(outcome="finished", session=prior)
+    assert call("calibration", "observe", str(interrupted_id)) == dict(outcome="finished", previewAvailable=False, session=prior)
     verification = call("calibration", "verify", str(interrupted_id))
     assert verification["savedStatus"] == "reverted" and verification["status"] == "inconclusive"
     assert verification["reasonCode"] == "calibration_not_confirmed" and verification["capturedAt"] is None
@@ -437,7 +437,7 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     prior = call("profiles", "status", str(profile_id))
     assert all("mhc2Present" not in item for item in prior["original"]["profiles"])
     assert call(*profile_args) == prior
-    assert call("profiles", "observe", str(profile_id)) == dict(outcome="finished", session=prior)
+    assert call("profiles", "observe", str(profile_id)) == dict(outcome="finished", previewAvailable=False, session=prior)
     assert call("profiles", "revert", str(profile_id)) == prior
     assert call("profiles", "confirm", str(profile_id), expected=4)["code"] == "preview_expired"
     assert call(*profile_args, "--seconds", "20", expected=4)["code"] == "request_id_conflict"
@@ -457,6 +457,7 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     assert undo_plan["canPreview"] is False and undo_plan["reasonCode"] == "recovery_required"
     observed = call("profiles", "observe", str(profile_id))
     assert observed["outcome"] == "recovery_required" and observed["session"]["status"] == "previewing"
+    assert observed["previewAvailable"] is False
     assert [item["mhc2Present"] for item in observed["session"]["original"]["profiles"]] == [False, True]
     for action in ("confirm", "revert"):
         assert call("profiles", action, str(profile_id), expected=4)["code"] == "recovery_required"

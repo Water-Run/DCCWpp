@@ -230,8 +230,9 @@ public sealed class GammaWorkerTests : IDisposable
             var observer = new PreviewSessionObserver(_root);
             var active = await observer.ObserveCalibrationAsync(id, 0);
             Assert.Equal("in_progress", active.Outcome);
+            Assert.True(active.PreviewAvailable);
             Assert.Equal(preview.ExpiresAt, active.Session.ExpiresAt);
-            Assert.Equal(preview.ExpiresAt, a.FindByRequestId(id, displayId, preset.Id, 30)!.ExpiresAt);
+            Assert.Equal(preview.ExpiresAt, (await a.BeginPresetAsync(displayId, preset.Id, requestId: id)).ExpiresAt);
 
             var firstEdit = preset with { Calibration = new() { RedGain = .8 } };
             var secondEdit = preset with { Calibration = new() { BlueGain = .8 } };
@@ -248,12 +249,13 @@ public sealed class GammaWorkerTests : IDisposable
             Assert.Equal("reverted", (await a.CommandAsync(id, "revert")).Status);
             var observed = await observing;
             Assert.Equal("finished", observed.Outcome);
+            Assert.False(observed.PreviewAvailable);
             Assert.Equal("reverted", observed.Session.Status);
             Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(4)));
             Assert.Equal(4, backend.Writes);
             Assert.True(backend.State.Ramp.Matches(GammaRamp.Identity()));
             Assert.Equal(0, GammaPreviewHost.Run(_root, id, () => throw new InvalidOperationException("A finished session never reopens.")));
-            Assert.Equal("reverted", b.FindByRequestId(id, displayId, preset.Id, 30)!.Status);
+            Assert.Equal("reverted", (await b.BeginPresetAsync(displayId, preset.Id, requestId: id)).Status);
             Assert.Equal(reserved, File.ReadAllBytes(requestPath));
         }
         finally
@@ -356,6 +358,26 @@ public sealed class GammaWorkerTests : IDisposable
     }
 
     [Fact]
+    public async Task ReservedPresetRequestCanReachTheWorkerWithoutItsOriginalLibraryEntry()
+    {
+        var store = new GammaCalibrationStore(_root);
+        string executable = Path.Combine(_root, "absent-worker.exe");
+        var client = new GammaPreviewClient(_root, executable);
+        var id = Guid.NewGuid();
+        const string displayId = "0123456789abcdef";
+        var preset = CalibrationPreset.Create("Reserved", new() { RedGain = .9 });
+        string requestPath = WriteRequest(store, new(id, displayId, preset, 30, AllowRetries: true));
+        var reserved = File.ReadAllBytes(requestPath);
+
+        Task<GammaCalibrationSession> Replay(int seconds) => client.BeginPresetAsync(displayId, preset.Id, seconds, requestId: id);
+
+        Assert.Equal("request_id_conflict", (await Assert.ThrowsAsync<ProfilePreviewException>(() => Replay(20))).Code);
+        Assert.Equal(executable, (await Assert.ThrowsAsync<FileNotFoundException>(() => Replay(30))).FileName);
+        Assert.Equal(reserved, File.ReadAllBytes(requestPath));
+        Assert.Null(store.Find(id));
+    }
+
+    [Fact]
     public async Task DuplicateProfileWorkerKeepsTheOriginalPreviewAndDeadline()
     {
         var profile = new SimulatedProfileBackend();
@@ -383,6 +405,7 @@ public sealed class GammaWorkerTests : IDisposable
             var observer = new PreviewSessionObserver(_root);
             var timeout = await observer.ObserveProfileAsync(id, 1);
             Assert.Equal("wait_timeout", timeout.Outcome);
+            Assert.True(timeout.PreviewAvailable);
             Assert.Equal("previewing", timeout.Session.Status);
             Assert.Equal(expiresAt, timeout.Session.ExpiresAt);
             Assert.Equal("candidate.icc", profile.State.CurrentProfile);
@@ -400,6 +423,49 @@ public sealed class GammaWorkerTests : IDisposable
             if (!worker.IsCompleted && store.Find(id)?.Status == "previewing") store.Request(id, "revert");
             await worker.WaitAsync(TimeSpan.FromSeconds(35));
         }
+    }
+
+    [Fact]
+    public async Task ObserveDistinguishesExpiredAndInterruptedPreviewsFromUsableOnes()
+    {
+        var gamma = new SimulatedGammaBackend();
+        var profile = new SimulatedProfileBackend();
+        var gammaStore = new GammaCalibrationStore(_root);
+        var profileStore = new ProfilePreviewStore(_root);
+        var gammaId = Guid.NewGuid();
+        var profileId = Guid.NewGuid();
+        var gammaPreview = new GammaCalibrationTransaction(gamma, gammaStore).Begin(gammaId,
+            CalibrationPreset.Create("Preview", new() { RedGain = .9 }), gamma.State.DisplayId, 30);
+        var profilePreview = new ProfilePreviewTransaction(profile, profileStore).Begin(profileId,
+            profile.State.DisplayId, "candidate.icc", 30);
+        var observer = new PreviewSessionObserver(_root);
+
+        using (var gammaWorker = PreviewWorkerFiles.TryLock(gammaStore.DirectoryFor(gammaId), "worker"))
+        using (var profileWorker = PreviewWorkerFiles.TryLock(profileStore.DirectoryFor(profileId), "worker"))
+        {
+            Assert.NotNull(gammaWorker);
+            Assert.NotNull(profileWorker);
+            var past = DateTimeOffset.UtcNow.AddSeconds(-1);
+            gammaStore.Save(gammaPreview with { ExpiresAt = past });
+            profileStore.Save(profilePreview with { ExpiresAt = past });
+
+            var gammaObservation = await observer.ObserveCalibrationAsync(gammaId, 0);
+            var profileObservation = await observer.ObserveProfileAsync(profileId, 0);
+            Assert.Equal(("in_progress", "previewing", false),
+                (gammaObservation.Outcome, gammaObservation.Session.Status, gammaObservation.PreviewAvailable));
+            Assert.Equal(("in_progress", "previewing", false),
+                (profileObservation.Outcome, profileObservation.Session.Status, profileObservation.PreviewAvailable));
+
+            gammaStore.Save(gammaPreview);
+            profileStore.Save(profilePreview);
+        }
+
+        var interruptedGamma = await observer.ObserveCalibrationAsync(gammaId, 0);
+        var interruptedProfile = await observer.ObserveProfileAsync(profileId, 0);
+        Assert.Equal(("recovery_required", "previewing", false),
+            (interruptedGamma.Outcome, interruptedGamma.Session.Status, interruptedGamma.PreviewAvailable));
+        Assert.Equal(("recovery_required", "previewing", false),
+            (interruptedProfile.Outcome, interruptedProfile.Session.Status, interruptedProfile.PreviewAvailable));
     }
 
     [Fact]

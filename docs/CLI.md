@@ -39,7 +39,7 @@ Agent 从 `displays list` 选择明确的显示器，再用 `calibration preview
 | `recovery_required` | 会话或已确认的本地绑定仍待处理，预览工作进程已释放锁或退出 |
 | `finished` | 已观察到终态，具体结果见 `session.status` 和 `session.reasonCode` |
 
-四种观察结果都返回退出码 0。会话不存在返回 `not_found` 和退出码 3。`finished` 时分别检查 `confirmed`、`reverted` 或 `superseded`。`in_progress` 时同时检查 `session.status` 和 `session.expiresAt`，工作进程可能正在保存或回退。需要恢复时，用相应的 `calibration recover` 或 `profiles recover`。
+四种观察结果都返回退出码 0。会话不存在返回 `not_found` 和退出码 3。`finished` 时分别检查 `confirmed`、`reverted` 或 `superseded`。`previewAvailable` 仅在观察到 `previewing`、工作锁仍被持有且 `session.expiresAt` 未到期时为 `true`。工作进程正在启动、保存或回退时，`in_progress` 也可伴随 `previewAvailable: false`。目标和期限由后续操作重新检查。需要恢复时，用相应的 `calibration recover` 或 `profiles recover`。
 
 ## 命令参考
 
@@ -230,13 +230,13 @@ Gamma 工作进程会在读取显示状态、写入预览日志后以及调用�
 
 `calibration update` 可通过数值选项调整当前普通预览，仅替换传入的参数。也可用 `--preset` 切换到已保存的预设。`--original` 查看原始曲线，`--adjusted` 查看当前候选曲线，单独使用只切换视图。成功响应中 `calibration` 是候选预设参数，`showingOriginal` 表示当前视图。若预览已经结束或在更新时进入回退，命令返回退出码 4，`error.code` 记录原因，例如 `preview_expired`。确认提交候选曲线。撤回已保存校准使用 `calibration undo`，它的候选曲线来自原校准备份。
 
-Agent 可以在第一次实际预览前生成一个 UUID 并传入 `--request-id`。该 UUID 同时是会话 ID。发生客户端超时或输出丢失时，使用同一个 UUID、预设 ID、显示器 ID 和超时值重试。`apply` 会返回持久日志中的现有会话，包括已超时、已确认或待恢复的会话，以上次保存的状态为准。原显示器断开或原预设已删除时仍可查询已经创建的会话。复用 UUID 提交其他目标、预设或时限会返回 `request_id_conflict`。需要发起新的预览时使用新 UUID。`--dry-run` 不占用请求 ID。
+Agent 可以在第一次实际预览前生成一个 UUID 并传入 `--request-id`。该 UUID 同时是会话 ID。发生客户端超时或输出丢失时，使用同一个 UUID、预设 ID、显示器 ID 和超时值重试。`apply` 会返回持久日志中的现有会话，包括已超时、已确认或待恢复的会话，以上次保存的状态为准。原显示器断开或原预设已删除时仍可查询已经创建的会话。若请求已保存但会话尚未创建，重试使用请求里的预设快照并重新通过启动检查，即使库中预设已编辑或删除。复用 UUID 提交其他目标、预设或时限会返回 `request_id_conflict`。需要发起新的预览时使用新 UUID。`--dry-run` 不占用请求 ID。
 
 直接预览重试时使用同一 UUID、显示器、时限和最初的有效数值。重试返回该会话的当前状态及当前候选值。直接预览、预设应用与撤回共用校准会话 ID 范围，跨命令复用 UUID 会返回 `request_id_conflict`。
 
 同一会话的命令由 GUI 和 CLI 共同串行发送。遇到 `command_busy`、`worker_start_timeout` 或 `worker_not_responding` 时，先查询会话状态。状态为 `recovery-pending` 时，在目标显示器重新可用后执行 `calibration recover`。恢复会保留最初的请求记录。应用在同一个 Windows 会话内串行执行实际显示写入，忙时返回 `preview_busy`。
 
-新启动的 Gamma 或 ICC 预览只有在期限未过且会话仍由工作进程持有时才会返回可用的 `previewing`。若启动时已经到期，客户端等待回退结果。工作进程退出时，优先返回该次启动的错误回执。若进程已退出且只留下未完成日志，返回退出码 4 和 `recovery_required`。以相同请求 ID 重查已存在的会话时，仍返回当前持久状态。
+新启动的 Gamma 或 ICC 预览只有在期限未过且会话仍由工作进程持有时才会返回可用的 `previewing`。若启动时已经到期，客户端等待回退结果。工作进程退出时，优先返回该次启动的错误回执。若进程已退出且只留下未完成日志，返回退出码 4 和 `recovery_required`。以相同请求 ID 重查已存在的会话时，仍返回当前持久状态。用 `observe` 的 `previewAvailable` 判断该预览在查询时是否可用。
 
 工作进程已经退出时，`calibration status` 仍会显示最后保存的状态，可能是 `previewing` 或 `committing`。等待或提交命令时如确认工作进程已退出，CLI 返回退出码 4 和 `recovery_required`。此时使用 `calibration recover <session-id>` 检查并恢复原目标。向导也会退出操作中的预览并显示恢复入口。
 

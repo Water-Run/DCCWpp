@@ -19,32 +19,35 @@ public sealed class GammaPreviewClient(string root, string workerExecutable)
         _ = new WindowsGammaCalibrationBackend(root).CheckPreviewStart(displayId, preset);
     }
 
-    public GammaCalibrationSession? FindByRequestId(Guid requestId, string displayId, Guid presetId, int seconds) =>
-        FindByRequestId(requestId, seconds, displayId, presetId, undoOf: null);
+    public Task<GammaCalibrationSession> BeginPresetAsync(string displayId, Guid presetId, int seconds = 30, Guid? requestId = null)
+    {
+        ValidatePreviewRequest(seconds, windowOwned: false, requestId);
+        if (requestId is Guid replayId && HasReservedRequest(replayId, seconds, displayId, presetId, undoOf: null))
+            return ResumeRequestAsync(replayId);
+        return BeginAsync(displayId, new PresetStore(root).Get(presetId), seconds, requestId: requestId);
+    }
 
-    private GammaCalibrationSession? FindByRequestId(Guid requestId, int seconds, string? displayId, Guid? presetId,
+    private bool HasReservedRequest(Guid requestId, int seconds, string? displayId, Guid? presetId,
         Guid? undoOf, SdrCalibration? inlineSettings = null)
     {
         var original = ReadRequest(requestId);
         if (original is null)
         {
-            if (_store.Find(requestId) is null) return null;
+            if (_store.Find(requestId) is null) return false;
             original = ReadRequest(requestId); // Reservation can appear between the two reads.
         }
         EnsureSameRequest(original, requestId, seconds, displayId, presetId, undoOf, inlineSettings);
-        return _store.Find(requestId);
+        return true;
     }
 
     public Task<GammaCalibrationSession> BeginAsync(string displayId, CalibrationPreset preset, int seconds = 30,
         bool windowOwned = false, Guid? requestId = null, bool inlineParameters = false)
     {
-        if (seconds is < 10 or > 60) throw new ArgumentException("Preview timeout must be 10–60 seconds.");
-        if (requestId == Guid.Empty || (requestId is not null && windowOwned))
-            throw new ArgumentException(new LocalizationService()["PreviewRequestIdOwnership"]);
+        ValidatePreviewRequest(seconds, windowOwned, requestId);
         PresetCodec.Validate(preset);
         if (inlineParameters && requestId is Guid replayId
-            && FindByRequestId(replayId, seconds, displayId, presetId: null, undoOf: null, inlineSettings: preset.Calibration) is { } prior)
-            return Task.FromResult(prior);
+            && HasReservedRequest(replayId, seconds, displayId, presetId: null, undoOf: null, inlineSettings: preset.Calibration))
+            return ResumeRequestAsync(replayId);
         using var owner = Process.GetCurrentProcess();
         var request = new GammaPreviewRequest(requestId ?? Guid.NewGuid(), displayId, preset, seconds,
             windowOwned ? owner.Id : null, windowOwned ? owner.StartTime.ToUniversalTime().Ticks : null,
@@ -67,9 +70,11 @@ public sealed class GammaPreviewClient(string root, string workerExecutable)
             EnsureSameRequest(ReadRequest(request.Id), request.Id, request.Seconds, request.DisplayId, request.Preset?.Id,
                 request.UndoOf, request.InlineParameters ? request.Preset!.Calibration : null);
         }
-        var existing = _store.Find(request.Id);
-        return existing is null ? LaunchAsync(request.Id, recover: false) : Task.FromResult(existing);
+        return ResumeRequestAsync(request.Id);
     }
+
+    private Task<GammaCalibrationSession> ResumeRequestAsync(Guid id) =>
+        _store.Find(id) is { } session ? Task.FromResult(session) : LaunchAsync(id, recover: false);
 
     public GammaCalibrationSession Status(Guid id) => _store.Load(id);
 
@@ -80,10 +85,9 @@ public sealed class GammaPreviewClient(string root, string workerExecutable)
     public Task<GammaCalibrationSession> BeginUndoAsync(Guid calibrationId, int seconds = 30, bool windowOwned = false,
         Guid? requestId = null, string? expectedDisplayId = null)
     {
-        if (seconds is < 10 or > 60) throw new ArgumentException("Undo preview timeout must be 10–60 seconds.");
-        if (requestId == Guid.Empty || (requestId is not null && windowOwned))
-            throw new ArgumentException(new LocalizationService()["PreviewRequestIdOwnership"]);
-        if (requestId is Guid replayId && FindByRequestId(replayId, seconds, displayId: null, presetId: null, undoOf: calibrationId) is { } prior)
+        ValidatePreviewRequest(seconds, windowOwned, requestId);
+        if (requestId is Guid replayId && HasReservedRequest(replayId, seconds, displayId: null, presetId: null, undoOf: calibrationId)
+            && _store.Find(replayId) is { } prior)
             return Task.FromResult(prior);
         var saved = _store.Load(calibrationId);
         CalibrationUndoPolicy.VerifySource(saved);
@@ -217,6 +221,14 @@ public sealed class GammaPreviewClient(string root, string workerExecutable)
     {
         string path = Path.Combine(_store.DirectoryFor(id), "request.json");
         return File.Exists(path) ? ProfilePreviewStore.Read<GammaPreviewRequest>(path) : null;
+    }
+
+    private static void ValidatePreviewRequest(int seconds, bool windowOwned, Guid? requestId)
+    {
+        var text = new LocalizationService();
+        if (seconds is < 10 or > 60) throw new ArgumentException(text["CliPreviewTimeout"]);
+        if (requestId == Guid.Empty || (requestId is not null && windowOwned))
+            throw new ArgumentException(text["PreviewRequestIdOwnership"]);
     }
 
     private static void EnsureSameRequest(GammaPreviewRequest? original, Guid id, int seconds, string? displayId,
