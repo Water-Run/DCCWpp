@@ -79,7 +79,7 @@ $run = '.\artifacts\sdr-acceptance\single-display'
 ./scripts/Record-SdrAcceptance.ps1 -CliPath $cli -RunDirectory $run -Stage signed-in -CompareWith saved -DisplayId $id -CalibrationId $savedId
 ```
 
-每个阶段保存全桌面采样、目标诊断、恢复状态和可选的校准实时核对。取消、超时、异常退出恢复、撤回均可与 `baseline` 比对。重新登录或重连后确认显示 ID，并与 `saved` 比对。查看 `comparison.json` 的设备、两作用域 ICC、逻辑曲线和加载器设置。保存阶段允许目标屏改变，其他屏用 `summary.json` 的 `otherDisplays` 逐一核对。记录实际视觉表现和恢复结果后再判定验收。
+每个阶段保存全桌面采样、目标诊断、恢复状态和可选的校准实时核对。取消、超时、异常退出恢复、撤回均可与 `baseline` 比对。重新登录或重连后确认显示 ID，并与 `saved` 比对。活动 ID 变化时，用 `targetComparison` 核对证据匹配的目标屏。另在 `comparison.json` 核对拓扑、设备、两作用域 ICC、逻辑曲线和加载器设置。保存阶段允许目标屏改变，其他屏用 `summary.json` 的 `otherDisplays` 逐一核对，即使它们接管了目标此前的活动 ID。记录实际视觉表现和恢复结果后再判定验收。
 
 每个步骤前后都可用 `dccwpp calibration capture --json` 保存全桌面的只读报告。用 `dccwpp calibration compare <before.json> <after.json> --json` 核对拓扑、ICC 摘要、作用域及逻辑曲线。核对取消或撤回后是否恢复原关联时，使用含 `profileDefaults` 的前后采样，逐屏检查 `currentUserDefaultStatus` 和 `systemWideDefaultStatus`。检查未选屏时要求 `fullDesktopCoverage: true`，并检查该屏的结果。记录不可读或不支持的目标、会话原因码、Windows 设置所示配置及视觉观察。[采样与比对命令](CLI.md)
 

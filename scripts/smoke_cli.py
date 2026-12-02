@@ -133,6 +133,18 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     comparison = call(*compare_args)
     assert comparison["status"] == "changed" and comparison["sameCalibrationLoaderState"] is False
     assert comparison["displays"][0]["profileDeviceStatus"] == "changed"
+    attached = dict(sample, persistenceKey="edid:" + "A" * 64, profileDevice=dict(status="unique", sha256="C" * 64))
+    moved = dict(attached, displayId="fedcba9876543210")
+    before_file.write_text(json.dumps(dict(capture, displays=[attached], activeDisplayCount=1, isRemoteSession=False)),
+                           encoding="utf-8")
+    after_file.write_text(json.dumps(dict(capture, displays=[moved], activeDisplayCount=1, isRemoteSession=False,
+                                         topologySha256="D" * 64)), encoding="utf-8")
+    comparison = call(*compare_args)
+    assert comparison["status"] == "changed" and comparison["topologyStatus"] == "changed"
+    assert [row["status"] for row in comparison["displays"]] == ["before-only", "after-only"]
+    relocated, = comparison["relocatedDisplays"]
+    assert relocated["before"]["displayId"] == attached["displayId"] and relocated["after"]["displayId"] == moved["displayId"]
+    assert relocated["status"] == "matched" and relocated["profileDeviceStatus"] == "matched"
     for active_count, full_coverage in ((1, True), (2, False)):
         scoped_capture = dict(capture, activeDisplayCount=active_count)
         for path in (before_file, after_file):

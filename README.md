@@ -28,7 +28,7 @@ Display calibration and ICC preview require a local Windows session. In Remote D
 
 ### Verified development checkpoint
 
-Build `162652a` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 494 unit and simulated-backend tests and 176 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46828636004)
+Build `0170bbd` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 494 unit and simulated-backend tests and 176 CLI process checks. GitHub Actions archives the packages, corresponding source, runtime reports, and x64 certification preflight. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46836120174)
 
 | Validation environment | Verified behavior |
 | --- | --- |

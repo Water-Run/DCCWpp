@@ -59,6 +59,37 @@ function Invoke-ReadOnlyCli([string]$Report, [string[]]$CommandArguments) {
     [pscustomobject]@{ ExitCode = $code; Data = $response['data']; Error = $response['error'] }
 }
 
+function Format-DisplayComparison($row) {
+    [ordered]@{
+        displayId = $row['displayId']
+        beforeDisplayId = if ($row['before']) { $row['before']['displayId'] } else { $null }
+        afterDisplayId = if ($row['after']) { $row['after']['displayId'] } else { $null }
+        status = $row['status']
+        profileDeviceStatus = $row['profileDeviceStatus']
+        profileStatus = $row['profileStatus']
+        logicalRampStatus = $row['logicalRampStatus']
+        currentUserDefaultStatus = $row['currentUserDefaultStatus']
+        systemWideDefaultStatus = $row['systemWideDefaultStatus']
+    }
+}
+
+function Get-AcceptanceComparisons($result, [string]$referenceDisplayId, [string]$currentDisplayId) {
+    $paths = @($result['displays'] | ForEach-Object { Format-DisplayComparison $_ })
+    $relocated = @(($result['relocatedDisplays'] ?? @()) | ForEach-Object { Format-DisplayComparison $_ })
+    $target = ($paths + $relocated) | Where-Object {
+        $_.beforeDisplayId -eq $referenceDisplayId -and $_.afterDisplayId -eq $currentDisplayId
+    } | Select-Object -First 1
+    $otherDisplay = {
+        ($_.beforeDisplayId -and $_.beforeDisplayId -ne $referenceDisplayId) -or
+        ($_.afterDisplayId -and $_.afterDisplayId -ne $currentDisplayId)
+    }
+    [ordered]@{
+        targetComparison = $target
+        otherDisplays = @($paths | Where-Object $otherDisplay)
+        otherRelocatedDisplays = @($relocated | Where-Object $otherDisplay)
+    }
+}
+
 $capture = Invoke-ReadOnlyCli -Report capture -CommandArguments @('calibration', 'capture')
 if ($capture.ExitCode -ne 0) { throw "Desktop capture failed. See $stagePath\capture.json." }
 $target = @($capture.Data['displays'] | Where-Object { $_['displayId'] -eq $DisplayId })
@@ -72,16 +103,13 @@ if ($CalibrationId -ne [Guid]::Empty) {
 }
 
 $comparison = $null
-$otherDisplays = @()
+$comparisons = $null
 if ($referenceCapture) {
     $comparison = Invoke-ReadOnlyCli -Report comparison -CommandArguments @(
         'calibration', 'compare', $referenceCapture, (Join-Path $stagePath 'capture.json')
     )
     if ($comparison.ExitCode -eq 0) {
-        $targetIds = @($referenceSummary['displayId'], $DisplayId)
-        $otherDisplays = @($comparison.Data['displays'] | Where-Object { $_['displayId'] -notin $targetIds } |
-            Select-Object displayId, status, profileDeviceStatus, profileStatus, logicalRampStatus,
-                currentUserDefaultStatus, systemWideDefaultStatus)
+        $comparisons = Get-AcceptanceComparisons $comparison.Data $referenceSummary['displayId'] $DisplayId
     }
 }
 
@@ -105,7 +133,9 @@ $summary = [ordered]@{
     comparisonStatus = if ($comparison -and $comparison.ExitCode -eq 0) { $comparison.Data['status'] } else { $null }
     fullDesktopCoverage = if ($comparison -and $comparison.ExitCode -eq 0) { $comparison.Data['fullDesktopCoverage'] } else { $null }
     sameCalibrationLoaderState = if ($comparison -and $comparison.ExitCode -eq 0) { $comparison.Data['sameCalibrationLoaderState'] } else { $null }
-    otherDisplays = $otherDisplays
+    targetComparison = if ($comparisons) { $comparisons.targetComparison } else { $null }
+    otherDisplays = @(if ($comparisons) { $comparisons.otherDisplays })
+    otherRelocatedDisplays = @(if ($comparisons) { $comparisons.otherRelocatedDisplays })
     visualObservation = $VisualObservation
 }
 $summaryPath = Join-Path $stagePath 'summary.json'

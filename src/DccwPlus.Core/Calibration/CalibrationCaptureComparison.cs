@@ -7,7 +7,7 @@ public sealed record DisplayCaptureDifference(string DisplayId, string Status, s
 public sealed record CaptureComparisonResult(int SchemaVersion, string Status, string TopologyStatus,
     bool SameOsBuildAndArchitecture, DateTimeOffset BeforeCapturedAt, DateTimeOffset AfterCapturedAt,
     IReadOnlyList<DisplayCaptureDifference> Displays, bool? SameSessionType = null, bool? FullDesktopCoverage = null,
-    bool? SameCalibrationLoaderState = null)
+    bool? SameCalibrationLoaderState = null, IReadOnlyList<DisplayCaptureDifference>? RelocatedDisplays = null)
 {
     public bool ColorAccuracyVerified => false;
 }
@@ -38,12 +38,45 @@ public static class CalibrationCaptureComparison
             : topologyStatus == Matched && sameOs && displays.Length > 0 && displays.All(display => display.Status == Matched)
                 ? Matched : Inconclusive;
         bool? fullDesktopCoverage = CoversDesktop(before) & CoversDesktop(after);
+        DisplayCaptureDifference[] relocated = fullDesktopCoverage == true && before.IsRemoteSession == false && after.IsRemoteSession == false
+            ? CompareRelocatedDisplays(before.Displays, after.Displays) : [];
         return new(1, status, topologyStatus, sameOs, before.CapturedAt, after.CapturedAt, displays, sameSessionType,
-            fullDesktopCoverage, sameLoaderState);
+            fullDesktopCoverage, sameLoaderState, relocated);
     }
 
     private static bool? CoversDesktop(CalibrationCaptureReport report) => report.ActiveDisplayCount is int count
         ? count > 0 && count == report.Displays.Count : null;
+
+    private static DisplayCaptureDifference[] CompareRelocatedDisplays(IReadOnlyList<DisplayCalibrationCapture> before,
+        IReadOnlyList<DisplayCalibrationCapture> after)
+    {
+        var oldIdentities = UniqueIdentities(before);
+        var newIdentities = UniqueIdentities(after);
+        var oldDevices = UniqueDevices(before);
+        var newDevices = UniqueDevices(after);
+        var relocated = new List<DisplayCaptureDifference>();
+        foreach (var (identity, oldDisplay) in oldIdentities)
+        {
+            if (!newIdentities.TryGetValue(identity, out var newDisplay) || oldDisplay.DisplayId == newDisplay.DisplayId
+                || oldDisplay.ProfileDevice?.Sha256 is not { } oldDevice
+                || !oldDevices.Contains(oldDevice) || !newDevices.Contains(oldDevice)
+                || !MonitorIdentity.SameProfileDevice(identity, newDisplay.PersistenceKey, oldDevice, newDisplay.ProfileDevice?.Sha256))
+                continue;
+            relocated.Add(CompareDisplay(newDisplay.DisplayId, oldDisplay, newDisplay, canCompareSessionTypes: true));
+        }
+        return relocated.OrderBy(display => display.DisplayId, StringComparer.Ordinal).ToArray();
+    }
+
+    private static Dictionary<string, DisplayCalibrationCapture> UniqueIdentities(IReadOnlyList<DisplayCalibrationCapture> displays) =>
+        displays.Where(display => MonitorIdentity.IsPersistenceKey(display.PersistenceKey))
+            .GroupBy(display => display.PersistenceKey!, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+
+    private static HashSet<string> UniqueDevices(IReadOnlyList<DisplayCalibrationCapture> displays) =>
+        displays.Select(display => display.ProfileDevice?.Sha256).OfType<string>()
+            .GroupBy(hash => hash, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static DisplayCaptureDifference CompareDisplay(string id, DisplayCalibrationCapture? before, DisplayCalibrationCapture? after,
         bool canCompareSessionTypes)

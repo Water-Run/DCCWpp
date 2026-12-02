@@ -8,6 +8,7 @@ namespace DccwPlus.Core.Tests;
 public sealed class CalibrationCaptureComparisonTests
 {
     private const string Id = "0123456789abcdef";
+    private const string ReconnectedId = "fedcba9876543210";
     private static readonly string Hash = new('A', 64);
     private static readonly string OtherHash = new('B', 64);
     private static readonly DisplayCalibrationCapture Sample = new(Id, "Display", true, "sdr", "edid:" + Hash,
@@ -187,6 +188,79 @@ public sealed class CalibrationCaptureComparisonTests
         Assert.Null(Assert.Single(result.Displays).ProfileStatus);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReconnectedDisplayEvidenceCanBeComparedEvenIfTheOriginalIdWasReused(bool reuseId)
+    {
+        var previous = Sample with { ProfileDevice = new("unique", Hash) };
+        var reconnected = previous with { DisplayId = ReconnectedId, ProfileDevice = new("unique", Hash.ToLowerInvariant()) };
+        var replacement = Sample with { PersistenceKey = "edid:" + OtherHash, ProfileDevice = new("unique", OtherHash) };
+        var after = DesktopReport(reuseId ? [reconnected, replacement] : [reconnected]) with { TopologySha256 = OtherHash };
+
+        var result = CalibrationCaptureComparison.Compare(DesktopReport(previous), after);
+
+        Assert.Equal("changed", result.Status);
+        Assert.Equal("changed", result.TopologyStatus);
+        Assert.Contains(result.Displays, row => row.DisplayId == Id && row.Status == (reuseId ? "identity-changed" : "before-only"));
+        var relocated = Assert.Single(result.RelocatedDisplays!);
+        Assert.Equal(Id, relocated.Before!.DisplayId);
+        Assert.Equal(ReconnectedId, relocated.After!.DisplayId);
+        Assert.Equal("matched", relocated.Status);
+        Assert.Equal("matched", relocated.LogicalRampStatus);
+        Assert.False(result.ColorAccuracyVerified);
+    }
+
+    [Fact]
+    public void ReconnectedDisplayCanReportAChangedCurveWithTheSameIcc()
+    {
+        var previous = Sample with { ProfileDevice = new("unique", Hash) };
+        var next = previous with { DisplayId = ReconnectedId, LogicalRampSha256 = OtherHash };
+
+        var result = CalibrationCaptureComparison.Compare(DesktopReport(previous), DesktopReport(next));
+
+        var relocated = Assert.Single(result.RelocatedDisplays!);
+        Assert.Equal("changed", relocated.Status);
+        Assert.Equal("matched", relocated.ProfileStatus);
+        Assert.Equal("changed", relocated.LogicalRampStatus);
+    }
+
+    [Theory]
+    [InlineData("duplicate-original-identity")]
+    [InlineData("duplicate-current-identity")]
+    [InlineData("duplicate-device")]
+    [InlineData("different-device")]
+    [InlineData("shared-device")]
+    [InlineData("missing-legacy-device")]
+    [InlineData("partial-desktop")]
+    [InlineData("unknown-session")]
+    [InlineData("remote-session")]
+    public void RelocationRequiresStrongUnambiguousLocalEvidence(string missing)
+    {
+        var previous = Sample with { ProfileDevice = new("unique", Hash) };
+        var current = previous with { DisplayId = ReconnectedId };
+        const string OtherId = "1111111111111111";
+        var other = Sample with { DisplayId = OtherId, ProfileDevice = new("unique", OtherHash) };
+        var before = missing == "duplicate-original-identity" ? DesktopReport(previous, other) : DesktopReport(previous);
+        var after = missing switch
+        {
+            "duplicate-current-identity" => DesktopReport(current, other),
+            "duplicate-device" => DesktopReport(current, other with { PersistenceKey = "edid:" + OtherHash, ProfileDevice = current.ProfileDevice }),
+            "different-device" => DesktopReport(current with { ProfileDevice = new("unique", OtherHash) }),
+            "shared-device" => DesktopReport(current with { ProfileDevice = new("shared") }),
+            "missing-legacy-device" => DesktopReport(current with { ProfileDevice = null }),
+            "partial-desktop" => DesktopReport(current) with { ActiveDisplayCount = 2 },
+            "unknown-session" => DesktopReport(current) with { IsRemoteSession = null },
+            "remote-session" => DesktopReport(current with { CurveStatus = "remote_session_blocked", LogicalRampSha256 = null })
+                with { IsRemoteSession = true },
+            _ => DesktopReport(current)
+        };
+
+        var result = CalibrationCaptureComparison.Compare(before, after);
+
+        Assert.Empty(result.RelocatedDisplays!);
+    }
+
     [Fact]
     public void LocalAndRemoteEvidenceRemainInconclusiveEvenWhenAPathIdMatches()
     {
@@ -209,4 +283,7 @@ public sealed class CalibrationCaptureComparisonTests
 
     private static CalibrationCaptureReport Report(DisplayCalibrationCapture sample) =>
         new(1, new DateTimeOffset(2026, 11, 24, 0, 0, 0, TimeSpan.Zero), 26100, "x64", "extend", [sample], Hash);
+
+    private static CalibrationCaptureReport DesktopReport(params DisplayCalibrationCapture[] samples) =>
+        Report(Sample) with { Displays = samples, IsRemoteSession = false, ActiveDisplayCount = samples.Length };
 }

@@ -130,6 +130,8 @@ dccwpp.exe calibration compare before.json after.json --json
 
 比对按 `displayId` 配对，逐屏返回 `profileStatus`、`logicalRampStatus` 和前后原始条目。只有一侧有条目时报告 `before-only` 或 `after-only`。检测到持久显示身份变化时报告 `identity-changed`。色彩模式或身份变化时不比较该屏的 ICC 和曲线。两次都明确无默认关联且作用域一致时，ICC 状态可以匹配。仅缺少摘要或无法查询时返回 `inconclusive`。
 
+本地全桌面采样还可在 `relocatedDisplays` 中核对活动 ID 发生变化的显示器。配对要求持久身份与配置设备摘要均匹配，并在两次采样中各自唯一。该条目给出前后 ID 和对应的 ICC、作用域、曲线结果。原有 `displays` 和拓扑结论继续反映活动路径变化。采样不完整、会话为远程或未知、或设备证据不足时，追加结果为空。
+
 逐屏的 `currentUserDefaultStatus` 和 `systemWideDefaultStatus` 分别核对对应作用域的文件名和摘要。即使 `profileStatus: matched`，任一作用域发生明确变化时，该屏仍报告 `changed`。任一份旧采样没有 `profileDefaults` 时，这两个比对字段为 `null`，该屏沿用原比较规则。
 
 `profileDeviceStatus` 核对两侧唯一设备的摘要，也能报告设备从独立变为共享。共用设备或无法识别时缺少唯一匹配证据，两侧都有设备状态时会反映在逐屏结果中。旧采样没有设备字段时，`profileDeviceStatus` 为 `null`。两侧都能读取校准加载器设置时，`sameCalibrationLoaderState` 报告其是否一致。设置变化使总结果为 `changed`，逐屏结果仍由各屏的证据决定。
