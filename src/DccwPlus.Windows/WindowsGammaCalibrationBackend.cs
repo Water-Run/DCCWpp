@@ -11,9 +11,11 @@ using Luid = DccwPlus.Windows.WindowsColorProfileQuery.Luid;
 
 namespace DccwPlus.Windows;
 
+public sealed record IccSystemDefaultSnapshot(string? ProfileName, string? ProfileSha256);
+
 public sealed record IccAssociationBackup(int Scope, string? UserDefault, uint SourceId, string TargetKey,
     string CandidateName, string DeviceKey, string? EffectiveDefault = null, string? EffectiveDefaultHash = null,
-    string? UserDefaultHash = null, string? CandidateHash = null);
+    string? UserDefaultHash = null, string? CandidateHash = null, IccSystemDefaultSnapshot? SystemDefault = null);
 
 public sealed record SdrCalibrationDiagnostics(string DisplayId, string ColorState, string? ProfileName, string? ProfileScope,
     bool? WindowsCalibrationLoaderEnabled, bool? DriverSupportsVcgt, bool? LogicalRampReadable, string ReasonCode,
@@ -196,6 +198,7 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         authorize();
         VerifyProfileFingerprint(candidate, backup.CandidateHash, InstalledProfileReader.ReadSha256);
         VerifyOriginalFingerprints(backup, InstalledProfileReader.ReadSha256);
+        VerifySaveSystemDefault(backup, () => ReadDefault(adapter, source, SystemWide), InstalledProfileReader.ReadSha256);
         var beforeAssociation = Read(device.Id, backup.DeviceKey);
         int beforeScope = ReadScope(adapter, source);
         if (!GammaCalibrationTransaction.SameTarget(session.Original, beforeAssociation)
@@ -226,6 +229,8 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         {
             var saved = ReadAssociationBackup(session);
             VerifyProfileFingerprint(saved.CandidateName, saved.CandidateHash, InstalledProfileReader.ReadSha256);
+            VerifySaveSystemDefault(saved, () => ReadDefault(Adapter(saved.TargetKey), saved.SourceId, SystemWide),
+                InstalledProfileReader.ReadSha256);
             return;
         }
 
@@ -263,7 +268,8 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         string deviceKey = RequireProfileDevice(device, displays);
         int scope = readScope();
         string? userDefault = readDefault(CurrentUser);
-        string? effective = (scope == CurrentUser ? userDefault : null) ?? readDefault(SystemWide);
+        string? systemDefault = readDefault(SystemWide);
+        string? effective = (scope == CurrentUser ? userDefault : null) ?? systemDefault;
         if (current.SelectedProfileScope != ScopeName(scope) || !ProfilePreviewPolicy.EqualName(effective, current.ProfileName)
             || readScope() != scope)
             throw new ProfilePreviewException("external_profile_change", new LocalizationService()["ProfileChangedBeforeSave"]);
@@ -278,8 +284,12 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         string? effectiveHash = effective is null ? null : Convert.ToHexString(SHA256.HashData(original));
         string? userHash = userDefault is null ? null : ProfilePreviewPolicy.EqualName(userDefault, effective) ? effectiveHash
             : Convert.ToHexString(SHA256.HashData(ReadIccForSave(userDefault, readFile)));
+        string? systemHash = ProfilePreviewPolicy.EqualName(systemDefault, effective) ? effectiveHash
+            : ProfilePreviewPolicy.EqualName(systemDefault, userDefault) ? userHash
+            : systemDefault is null ? null : Convert.ToHexString(SHA256.HashData(ReadIccForSave(systemDefault, readFile)));
         var backup = new IccAssociationBackup(scope, userDefault, device.SourceId!.Value, device.TargetKey!,
-            $"DCCWPlus-{id:N}.icc", deviceKey, effective, effectiveHash, userHash, Convert.ToHexString(SHA256.HashData(profile)));
+            $"DCCWPlus-{id:N}.icc", deviceKey, effective, effectiveHash, userHash, Convert.ToHexString(SHA256.HashData(profile)),
+            new(systemDefault, systemHash));
         return (backup, profile);
     }
 
@@ -416,6 +426,15 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         (backup.Scope == CurrentUser && backup.UserDefault is not null)
         || ProfilePreviewPolicy.EqualName(originalProfile, readSystemDefault());
 
+    internal static void VerifySaveSystemDefault(IccAssociationBackup backup, Func<string?> readDefault, Func<string, string> readHash)
+    {
+        if (backup.SystemDefault is not { } original) return;
+        if (!ProfilePreviewPolicy.EqualName(original.ProfileName, readDefault()))
+            throw new ProfilePreviewException("profile_selection_changed", new LocalizationService()["ProfileChangedBeforeSave"]);
+        if (original.ProfileName is { } name)
+            VerifyProfileFingerprint(name, original.ProfileSha256, readHash);
+    }
+
     internal static void VerifyOriginalFingerprints(IccAssociationBackup backup, Func<string, string> readHash)
     {
         // Older interrupted journals may omit fingerprints. Apply every fingerprint that was recorded.
@@ -454,6 +473,13 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
                 && !string.Equals(WindowsDisplayService.HashProfileDeviceKey(backup.DeviceKey), device, StringComparison.OrdinalIgnoreCase))
             || backup.DeviceKey?.StartsWith(@"\Registry\Machine\System\", StringComparison.OrdinalIgnoreCase) != true)
             throw new InvalidDataException("Invalid ICC association recovery record.");
+        if (backup.SystemDefault is { } systemDefault)
+        {
+            if (systemDefault.ProfileName is { } name)
+                IccProfileInspector.ValidateFileName(name);
+            if (systemDefault.ProfileName is null ? systemDefault.ProfileSha256 is not null : !ProfilePreviewPolicy.IsHash(systemDefault.ProfileSha256))
+                throw new InvalidDataException("Invalid system-wide ICC association recovery record.");
+        }
         return backup;
     }
 

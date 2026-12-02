@@ -127,7 +127,7 @@
   "IccFileUnavailable": "The installed color profile could not be read. Check the profile in Windows Color Management.",
   "IccBaseUnsupported": "DCCW++ cannot build an SDR calibration from the selected ICC profile. Check the display's default profile in Windows Color Management.",
   "ProfileDeviceUnavailable": "Windows could not identify a unique color profile device for this display. Refresh the display list and try again.",
-  "ProfileChangedBeforeSave": "The selected color profile or its scope changed. Refresh the display list and try again.",
+  "ProfileChangedBeforeSave": "A default color profile or the selected scope changed. Refresh the display list and try again.",
   "CurveReadUnavailable": "The display driver did not provide a usable gamma table.",
   "CurveChangedDuringProfileSwitch": "The display curve changed during the profile switch. DCCW++ stopped the calibration.",
   "CurveCandidateInvalid": "The selected settings leave too little tonal range. Reset the color balance or move the gains closer to their defaults.",

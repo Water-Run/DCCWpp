@@ -148,7 +148,7 @@ dccwpp.exe calibration compare before.json after.json --json
 
 确认回执错误或超时后，`calibration confirm` 会核对会话日志。日志已记录 `confirmed` 时，返回该结果及当前 `bindingStatus`。需要再次检查本地记录时，使用同一会话 ID 查询或恢复。
 
-保存、撤回和逐屏恢复都在确认日志写入临时文件后、发布 `confirmed` 前核对目标、逻辑曲线、有效 ICC 及作用域，再核对预览期限与当前权限。核对还包括保存或恢复所用 ICC 的摘要。撤回同时核对每用户默认关联，即使 Windows 当前选用系统作用域。发现关联、文件或曲线变化时进入回滚。保存和撤回的 CLI 返回退出码 4，可能报告 `profile_selection_changed`、`profile_file_changed` 或 `profile_file_unavailable`。用 `calibration status` 查看是否仍需恢复。[Windows 的作用域查询](https://learn.microsoft.com/windows/win32/api/icm/nf-icm-colorprofilegetdisplayuserscope)
+保存、撤回和逐屏恢复都在确认日志写入临时文件后、发布 `confirmed` 前核对目标、逻辑曲线、有效 ICC 及作用域，再核对预览期限与当前权限。核对还包括保存或恢复所用 ICC 的摘要。保存同时核对系统默认 ICC 的关联和摘要，即使 Windows 当前选用每用户作用域。撤回也核对每用户默认关联，即使 Windows 当前选用系统作用域。发现关联、文件或曲线变化时进入回滚。保存和撤回的 CLI 返回退出码 4，可能报告 `profile_selection_changed`、`profile_file_changed` 或 `profile_file_unavailable`。用 `calibration status` 查看是否仍需恢复。[Windows 的作用域查询](https://learn.microsoft.com/windows/win32/api/icm/nf-icm-colorprofilegetdisplayuserscope)
 
 Windows 重新分配活动路径后，本地记录恢复按唯一的持久显示身份查找设备，并核对 Windows 配置设备、有效 ICC、选用作用域及文件摘要。撤回后的补写同样会核对恢复到的 ICC，再移除旧绑定。该步骤用已有确认记录中的曲线保存或清理本地数据。实际重新应用曲线由独立的显示恢复步骤执行并读回验证。登录时若遇到正在加载的显示配置或 ICC，后台最多追加两次短间隔检查。
 
@@ -248,7 +248,7 @@ Windows 提供完整活动路径与桌面几何信息时，Gamma 和 ICC 预览�
 
 撤回前会核对实际选中的已确认 ICC、曲线、显示器身份和配置文件摘要。Windows 重建活动路径时，撤回以唯一的持久显示身份查找当前路径，并要求同一个 Windows 配置设备仍独占该作用域。预演可用时，`displayId` 为当前目标的 ID。无持久身份的旧记录要求原路径。旧版会话缺少摘要时报告 `undo_backup_unavailable`。撤回开始后固定当前路径，后续拓扑变化仍按活动预览规则处理。
 
-保存时会在设置默认关联前后比对新 ICC 的安装摘要。回滚会检查事务已记录的 ICC 摘要和将要恢复的系统默认关联。`profile_file_changed` 表示同名文件的内容有变化，`profile_file_unavailable` 表示无法读取，`previous_system_profile_changed` 表示原来的系统默认关联已更改。无法核对的回滚保留为 `recovery-pending`，可通过 `recovery status` 查看。旧中断日志仍使用其中已有的证据恢复。
+保存时会在设置默认关联前后比对新 ICC 的安装摘要。在修改每用户关联前还会重新核对系统默认 ICC。当系统默认 ICC 在保存期间被替换时，事务保留 Windows 当前的系统关联，并按原归属规则回滚自己写入的状态。`profile_file_changed` 表示同名文件的内容有变化，`profile_file_unavailable` 表示无法读取，`previous_system_profile_changed` 表示恢复需要的原系统默认关联已更改。无法核对的回滚保留为 `recovery-pending`，可通过 `recovery status` 查看。旧中断日志仍使用其中已有的证据恢复。
 
 切换 ICC 后，保存或撤回只会从已记录的原曲线或线性曲线重新写入候选曲线。发现未知曲线会返回 `external_curve_change` 或 `undo_curve_changed`。回滚时，如果验证了事务的 ICC 关联回退且原显示路径与拓扑始终一致，也可恢复在回滚开始前已重置为线性的曲线。如果曲线在 ICC 回退时才变为线性，则切换前必须能确认曲线归属，且切换过程中显示路径与拓扑要保持一致。写回前，日志会记录此前未登记的线性回滚起点。发现无法确认归属的曲线时会停止曲线写入，并在日志记录 `superseded`。恢复完成仍以读回为准。
 

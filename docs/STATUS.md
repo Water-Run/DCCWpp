@@ -2,10 +2,16 @@
 
 验收条目保留测试时使用的构建 ID。历史合并前的构建 ID 对应当时的包和 CI 记录。
 
+## 2026-12-02 · 保存前和确认时核对系统默认 ICC
+
+- SDR 校准准备记录两个作用域的默认关联，保存前和发布确认前重新核对系统默认 ICC 的文件名与摘要。即使每用户默认 ICC 正在生效，系统默认关联显式变化也会触发现有回滚流程。恢复继续按原路径与 ICC 归属处理。[CLI 契约](CLI.md)
+- Release 构建通过 477 项单元及模拟测试、175 项 CLI 进程检查和 x64 开发 MSIX 内容校验。Windows 11 x64 build 26340 的三条本地 SDR 路径都通过预演。前后只读采样一致，预演未写入校准记录。报告位于 `artifacts/m1-save-system-icc/4ee52f06-702d-4e76-8edb-96b3cb5fe1d8/summary.json`。实体屏保存、回滚和光学效果仍待人工验收。
+
 ## 2026-12-02 · 分别比对两个作用域的默认 ICC
 
 - `calibration capture` 分别采集每用户、系统范围的默认 ICC 和文件摘要。即使当前生效的配置没有变，`calibration compare` 也能发现另一作用域的变化。旧采样仍可按原规则比较。64 屏长文件名的 UTF-16 回归用例覆盖扩容后的 1 MiB 读取上限。[CLI 契约](CLI.md)
 - Release 构建通过 471 项单元及模拟测试、175 项 CLI 进程检查。x64 与 ARM64 的 0.2.0.0 未签名开发 MSIX 均通过内容校验。本地 Windows 11 x64 build 26340 的三条 SDR 路径在前后只读采样中一致，两个作用域和逻辑曲线的逐屏结果均为 `matched`。旧版两份采样复测也匹配。报告位于 `artifacts/m1-scoped-capture/3cb87ae4-123f-4291-ac4c-30ccd4054e47/summary.json`。
+- 提交 `c4d5c95` 在 GitHub Actions 上通过双架构构建和签名开发包装卸。x64 与 ARM64 各通过 172 项装包 CLI 进程检查。[构建及运行工件](https://github.com/Water-Run/DCCWpp/actions/runs/46822084218)
 - M1 的下一项是本地标准用户下的单屏闭环。实体屏写入、回滚、重新登录与视觉表现仍待人工验收。[验收顺序](ROADMAP.md)
 
 ## 2026-11-25 · 校准采样在最终读回后核对活动路径

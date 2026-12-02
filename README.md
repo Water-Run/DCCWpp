@@ -28,11 +28,11 @@ Display calibration and ICC preview require a local Windows session. In Remote D
 
 ### Verified development checkpoint
 
-Build `55edaa4` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 457 unit and simulated-backend tests and 174 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/45569812210)
+Build `c4d5c95` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 471 unit and simulated-backend tests and 175 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46822084218)
 
 | Validation environment | Verified behavior |
 | --- | --- |
-| Hosted Windows Server 2025 x64 and Windows 11 ARM64, elevated accounts | Both signed development packages installed and uninstalled successfully. Each passed 171 installed-CLI checks. The alias opened native WinUI with the requested display and preset. Sign-in startup began disabled, and opening the draft created zero calibration sessions. |
+| Hosted Windows Server 2025 x64 and Windows 11 ARM64, elevated accounts | Both signed development packages installed and uninstalled successfully. Each passed 172 installed-CLI checks. The alias opened native WinUI with the requested display and preset. Sign-in startup began disabled, and opening the draft created zero calibration sessions. |
 | Earlier x64 Windows Sandbox development builds, standard-user accounts | Verified MSIX installation, uninstallation, CLI alias use, in-place upgrade with preset retention, and interactive WinUI cold launch. Separate interactive checks covered the wizard at 200% scaling, preset import, and opt-in sign-in startup. |
 | Windows 11 x64 desktop, non-elevated process in an administrator account | A registered development layout passed CLI-to-WinUI handoff on a secondary display. Read-only checks on the three connected SDR paths reported matching display state before and after the checks. |
 

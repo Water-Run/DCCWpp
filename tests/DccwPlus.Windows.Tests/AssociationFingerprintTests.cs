@@ -233,9 +233,36 @@ public sealed class AssociationFingerprintTests
     [Fact]
     public void RestoringAnExplicitUserDefaultDoesNotDependOnTheSystemDefault()
     {
-        var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc");
+        var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc",
+            SystemDefault: new("system.icc", ProfileHash));
         Assert.True(PreviousSystemDefaultMatches(backup, backup.EffectiveDefault,
             () => throw new InvalidOperationException("An explicit per-user profile does not fall back to system-wide.")));
+    }
+
+    [Theory]
+    [InlineData("system.icc", "new-default.icc", "profile_selection_changed")]
+    [InlineData(null, "new-default.icc", "profile_selection_changed")]
+    [InlineData("system.icc", null, "profile_selection_changed")]
+    [InlineData("system.icc", "SYSTEM.ICC", "profile_file_changed")]
+    public void SavingWithAnExplicitUserDefaultRejectsChangesToTheSystemDefault(string? previous, string? current, string reason)
+    {
+        var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc",
+            SystemDefault: new(previous, previous is null ? null : ProfileHash));
+        var error = Assert.Throws<ProfilePreviewException>(() =>
+            VerifySaveSystemDefault(backup, () => current, _ => OtherHash));
+        Assert.Equal(reason, error.Code);
+    }
+
+    [Fact]
+    public void SaveVerificationAcceptsTheRecordedNameAndFileOrLegacyEvidence()
+    {
+        var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc");
+        VerifySaveSystemDefault(backup, () => throw new InvalidOperationException("No system default was recorded."),
+            _ => throw new InvalidOperationException("No system file was recorded."));
+        VerifySaveSystemDefault(backup with { SystemDefault = new("system.icc", ProfileHash) },
+            () => "SYSTEM.ICC", _ => ProfileHash.ToLowerInvariant());
+        VerifySaveSystemDefault(backup with { SystemDefault = new(null, null) }, () => null,
+            _ => throw new InvalidOperationException("An absent association has no file."));
     }
 
     [Theory]
@@ -270,10 +297,27 @@ public sealed class AssociationFingerprintTests
 
         Assert.Equal($"DCCWPlus-{id:N}.icc", backup.CandidateName);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(systemProfile)), backup.EffectiveDefaultHash);
+        Assert.Equal(new("system.icc", backup.EffectiveDefaultHash), backup.SystemDefault);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(userProfile)), backup.UserDefaultHash);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(profile)), backup.CandidateHash);
         Assert.Equal(IccCalibrationWriter.Build(systemProfile, State.Ramp, id, "Desk neutral"), profile);
         Assert.True(IccProfileInspector.Inspect(backup.CandidateName, profile).VcgtPresent);
+    }
+
+    [Fact]
+    public void PreparationRecordsTheSystemDefaultWhenItDoesNotSupplyTheCalibrationBase()
+    {
+        byte[] systemProfile = DisplayProfile();
+        byte[] userProfile = DisplayProfile();
+        userProfile[8] = 4;
+        var current = State with { ProfileName = "user.icc", ProfileScope = "current-user", SelectedProfileScope = "current-user" };
+        var (backup, _) = PrepareIcc(Display, [Display], current, State.Ramp, Guid.Empty,
+            name => name == "system.icc" ? systemProfile : userProfile,
+            scope => scope == 0 ? "system.icc" : "user.icc", () => 1);
+
+        Assert.Equal("user.icc", backup.EffectiveDefault);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(userProfile)), backup.EffectiveDefaultHash);
+        Assert.Equal(new("system.icc", Convert.ToHexString(SHA256.HashData(systemProfile))), backup.SystemDefault);
     }
 
     [Fact]
@@ -288,6 +332,7 @@ public sealed class AssociationFingerprintTests
         Assert.Null(backup.EffectiveDefault);
         Assert.Null(backup.EffectiveDefaultHash);
         Assert.Null(backup.UserDefault);
+        Assert.Equal(new(null, null), backup.SystemDefault);
     }
 
     [Theory]
