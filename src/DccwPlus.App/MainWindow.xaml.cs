@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 
@@ -19,7 +20,9 @@ public sealed partial class MainWindow : Window
     private bool _updating = true;
     private bool _updatingBindings;
     private bool _updatingLanguage;
-    private long _photoRequest;
+    private CancellationTokenSource? _photoLoad;
+    private SoftwareBitmap? _referenceBitmap;
+    private bool _closed;
     private string _headingKey = "CalibrationTitle";
     private readonly StartupService _startup = new();
     private readonly CalibrationBindingService _bindings = new(DataPaths.DefaultRoot);
@@ -35,6 +38,12 @@ public sealed partial class MainWindow : Window
         Workspace.Initialize(Model, this);
         Workspace.PreviewUiUpdated += UpdateBackgroundPreview;
         Workspace.ReferencePhotoPlacementFailed += () => ReferencePlacementWarning.IsOpen = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            CancelPhotoLoad();
+            ClearReferencePhoto();
+        };
         Navigation.SelectedItem = CalibrationNav;
         UpdateLanguage(); _updating = false;
         Root.Loaded += async (_, _) => await RefreshStartupAsync();
@@ -219,42 +228,65 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileOpenPicker(); foreach (string type in new[] { ".png", ".jpg", ".jpeg", ".tif", ".tiff" }) picker.FileTypeFilter.Add(type);
             InitializePicker(picker); var files = await picker.PickMultipleFilesAsync();
-            if (files.Count == 0) return;
+            if (_closed || files.Count == 0) return;
             PhotoPicker.ItemsSource = files; PhotoPicker.SelectedIndex = 0;
         }
         catch (Exception ex) { ShowError(ex); }
     }
     private async void PhotoChanged(object sender, SelectionChangedEventArgs e)
     {
-        var request = ++_photoRequest;
-        Workspace.CloseReferencePhoto();
-        ReferencePhoto.Source = null;
+        if (_closed) return;
+        CancelPhotoLoad();
+        ClearReferencePhoto();
         ReferencePhotoError.IsOpen = false;
         ReferencePlacementWarning.IsOpen = false;
         UpdateReferencePhotoAction();
         if (PhotoPicker.SelectedItem is not StorageFile file) return;
+        using var request = new CancellationTokenSource();
+        _photoLoad = request;
+        SoftwareBitmap? bitmap = null;
         try
         {
-            using var stream = await file.OpenReadAsync();
-            if (request != _photoRequest) return;
-            var image = new BitmapImage();
-            image.ImageFailed += (_, _) => ShowReferencePhotoError(request);
-            await image.SetSourceAsync(stream);
-            if (request == _photoRequest && !ReferencePhotoError.IsOpen)
+            var displays = Model.Displays.ToArray();
+            using var stream = await file.OpenReadAsync().AsTask(request.Token);
+            bitmap = await ReferencePhotoDecoder.DecodeAsync(stream, displays, request.Token);
+            if (_photoLoad != request) return;
+            var image = new SoftwareBitmapSource();
+            await image.SetBitmapAsync(bitmap).AsTask(request.Token);
+            if (_photoLoad != request) return;
+            ReferencePhoto.Source = image;
+            _referenceBitmap = bitmap;
+            bitmap = null;
+            UpdateReferencePhotoAction();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (_photoLoad == request)
             {
-                ReferencePhoto.Source = image;
+                ClearReferencePhoto();
+                ReferencePhotoError.IsOpen = true;
                 UpdateReferencePhotoAction();
             }
         }
-        catch (Exception) { ShowReferencePhotoError(request); }
+        finally
+        {
+            if (_photoLoad == request) _photoLoad = null;
+            bitmap?.Dispose();
+        }
     }
-    private void ShowReferencePhotoError(long request)
+    private void CancelPhotoLoad()
     {
-        if (request != _photoRequest) return;
+        var pending = _photoLoad;
+        _photoLoad = null;
+        pending?.Cancel();
+    }
+    private void ClearReferencePhoto()
+    {
         Workspace.CloseReferencePhoto();
         ReferencePhoto.Source = null;
-        ReferencePhotoError.IsOpen = true;
-        UpdateReferencePhotoAction();
+        _referenceBitmap?.Dispose();
+        _referenceBitmap = null;
     }
     private void ReferenceFullScreenClicked(object sender, RoutedEventArgs e)
     {

@@ -143,6 +143,8 @@ $run = '.\artifacts\sdr-acceptance\single-display'
 
 数学图案优先用于校准。用户提供的照片作为视觉复核的补充，首批覆盖中性灰、肤色、暗部、高光、饱和色与渐变。每张图片记录色彩配置、作者、许可及署名。验收自带照片时连续切换图片，确认画面始终对应最新选择。文件无法打开时核对三语提示，并切回有效文件继续比较。[选片要求](PHOTOGRAPHY.md)
 
+用带 EXIF 旋转的大尺寸 JPEG 及常规 PNG、TIFF 检查参考照片。核对方向、纵横比、sRGB 转换和显示端缩放，快速切换或关闭向导时确认旧解码结果未进入当前窗口。普通预览与全屏应复用同一张图。[Windows 图像转换与方向](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.imaging.bitmaptransform)
+
 从“对比与保存”打开参考照片。核对照片按比例在所选屏全屏显示，切换原始和候选曲线时保持同一照片及原预览期限。分别验证退出全屏、切换照片、取消和超时。将全屏照片移出目标屏时核对预览进入原有回退流程。[WinUI 全屏窗口](https://learn.microsoft.com/en-us/windows/apps/develop/ui/windowing-overview)
 
 ## M3 · 0.5 · 登录、唤醒与重连
