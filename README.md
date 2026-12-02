@@ -28,11 +28,12 @@ Display calibration and ICC preview require a local Windows session. In Remote D
 
 ### Verified development checkpoint
 
-Build `467ea26` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 486 unit and simulated-backend tests and 175 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46826784667)
+Build `162652a` produced the x64 and ARM64 development MSIX packages at version `0.2.0.0`. Local validation passed 494 unit and simulated-backend tests and 176 CLI process checks. GitHub Actions archives the packages, corresponding source, and runtime reports. [Build and artifacts](https://github.com/Water-Run/DCCWpp/actions/runs/46828636004)
 
 | Validation environment | Verified behavior |
 | --- | --- |
-| Hosted Windows Server 2025 x64 and Windows 11 ARM64, elevated accounts | Both signed development packages installed and uninstalled successfully. Each passed 172 installed-CLI checks. The alias opened native WinUI with the requested display and preset. Sign-in startup began disabled, and opening the draft created zero calibration sessions. |
+| Hosted Windows Server 2025 x64 and Windows 11 ARM64, elevated accounts | Both signed development packages installed and uninstalled successfully. Each passed 173 installed-CLI checks. The alias opened native WinUI with the requested display and preset. Sign-in startup began disabled, and opening the draft created zero calibration sessions. |
+| Hosted Windows Server 2025 x64 and Windows 11 ARM64, disposable standard users | Each user installed and removed a signed development package, used the CLI alias, saved and read a preset, and passed the wizard preflight. Startup remained disabled and the checks created zero calibration sessions. |
 | Earlier x64 Windows Sandbox development builds, standard-user accounts | Verified MSIX installation, uninstallation, CLI alias use, in-place upgrade with preset retention, and interactive WinUI cold launch. Separate interactive checks covered the wizard at 200% scaling, preset import, and opt-in sign-in startup. |
 | Windows 11 x64 desktop, non-elevated process in an administrator account | A registered development layout passed CLI-to-WinUI handoff on a secondary display. Read-only checks on the three connected SDR paths reported matching display state before and after the checks. |
 

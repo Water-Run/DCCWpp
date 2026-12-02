@@ -85,6 +85,8 @@ GitHub Actions 的 **Build** 使用触发构建的 Git 提交生成 `DCCWPlus-de
 
 同一次构建的 **Windows x64 package runtime** 和 **Windows ARM64 package runtime** 分别在托管 Windows Server 2025 x64 和 Windows 11 ARM64 上运行。两个作业核对提交和未签名 MSIX 的 SHA-256，用隔离虚拟机中的临时证书签名测试副本，再检查安装、`dccwpp.exe` 别名、JSON 和退出码、禁用的初始登录启动状态及卸载。WinUI 冷启动通过装包别名 `wizard open` 完成，核对草稿交接回执、MSIX 身份和原生进程架构，并检查是否有新校准会话。`DCCWPlus-x64-runtime` 和 `DCCWPlus-arm64-runtime` 工件记录安装类型、用户是否提升权限及运行结果。Windows 11 普通用户的完整交互流程、商店签名和物理显示效果在发布设备上单独验收。[GitHub 托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [MSIX 开发签名](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide)
 
+运行器还让新建的普通用户直接安装同一份签名开发包。报告的 `standardUserRuntime` 记录账户、用户配置加载、包版本和架构、CLI 别名、初始启动任务、预设读回、向导预演及卸载。测试只在 GitHub 托管 Windows 机器上创建临时账户，并在检查后删除账户。[双架构普通用户运行报告](https://github.com/Water-Run/DCCWpp/actions/runs/46830157089)
+
 ## 生成提交包
 
 在已关联并核对 DCCW++ 身份的本地工作区中生成提交候选包。

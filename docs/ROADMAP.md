@@ -178,7 +178,7 @@ $run = '.\artifacts\sdr-acceptance\single-display'
 4. 审阅已起草的英文、简中和繁中商店说明，补充实际应用截图。根据验收更新 SDR 范围和已知限制。归档相同版本完整对应源码、构建方式、依赖许可和照片许可。[商店文案及认证说明](STORE_LISTING.md)
 5. 首次发布可用 Private audience 做 Store 签名包的安装验证。已有正式版本后，评估使用 package flights 验证更新。跟踪 Partner Center 认证和 Store 签名安装结果，公开发布后再增加 README 的正式商店入口。[Private audience](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/visibility-options) · [Package flights](https://learn.microsoft.com/en-us/windows/apps/publish/package-flights)
 
-CI 在托管 Windows Server 2025 x64 和 Windows 11 ARM64 上分别测试该次构建的开发包。核对运行报告中的提交、包摘要、CLI 别名、WinUI 进程架构和卸载状态。在 Windows 11 x64 普通用户交互会话中验收从 CLI 交接到向导。[运行记录](STORE.md)
+CI 在托管 Windows Server 2025 x64 和 Windows 11 ARM64 上分别测试该次构建的开发包。核对运行报告中的提交、包摘要、CLI 别名、WinUI 进程架构和卸载状态。临时标准用户另行验证安装、CLI、预设、默认禁用的启动任务、向导预演及卸载。Windows 11 x64 普通用户的交互交接和两种架构的升级保留数据仍需验收。[运行记录](STORE.md)
 
 ## 发布后的 HDR 与 Advanced Color
 
