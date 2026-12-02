@@ -37,6 +37,83 @@ $attemptedInstall = $false
 
 Import-Module (Join-Path $PSScriptRoot 'PackageRuntimeChecks.psm1')
 
+function New-StandardUserAccessRule($Sid, [Security.AccessControl.FileSystemRights]$Rights) {
+    [Security.AccessControl.FileSystemAccessRule]::new(
+        $Sid, $Rights, 'ContainerInherit, ObjectInherit', 'None', 'Allow'
+    )
+}
+
+function Test-StandardUserPackage([string]$SignedPackage, [version]$Version) {
+    $id = [Guid]::NewGuid().ToString('N')
+    $checkRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) "DccwPlus-CI-$id"
+    $account = $null
+    $process = $null
+    try {
+        $password = ConvertTo-SecureString ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) + '!Aa1') -AsPlainText -Force
+        $account = New-LocalUser -Name ('DccwCheck' + $id.Substring(0, 8)) -Password $password
+        $usersSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+        if ($account.SID -notin @(Get-LocalGroupMember -SID $usersSid | ForEach-Object SID)) {
+            Add-LocalGroupMember -SID $usersSid -Member $account
+        }
+        $credentials = [pscredential]::new(('.\' + $account.Name), $password)
+
+        $null = New-Item -ItemType Directory -Path $checkRoot
+        $acl = Get-Acl -LiteralPath $checkRoot
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in [Security.Principal.WindowsIdentity]::GetCurrent().User,
+            [Security.Principal.SecurityIdentifier]::new('S-1-5-18'),
+            [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) {
+            $acl.AddAccessRule((New-StandardUserAccessRule $sid FullControl))
+        }
+        $acl.AddAccessRule((New-StandardUserAccessRule $account.SID ReadAndExecute))
+        Set-Acl -LiteralPath $checkRoot -AclObject $acl
+        $output = Join-Path $checkRoot 'output'
+        $null = New-Item -ItemType Directory -Path $output
+        $outputAcl = Get-Acl -LiteralPath $output
+        $outputAcl.AddAccessRule((New-StandardUserAccessRule $account.SID Modify))
+        Set-Acl -LiteralPath $output -AclObject $outputAcl
+        $resultPath = Join-Path $output 'report.json'
+        $inputPackage = Join-Path $checkRoot 'DccwPlus.msix'
+        Copy-Item -LiteralPath $SignedPackage -Destination $inputPackage
+        foreach ($file in 'Test-StandardUserPackage.ps1', 'PackageRuntimeChecks.psm1') {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $checkRoot
+        }
+        $script = Join-Path $checkRoot 'Test-StandardUserPackage.ps1'
+        $arguments = @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $script),
+            '-PackagePath', ('"{0}"' -f $inputPackage), '-Architecture', $architectureName,
+            '-PackageVersion', $Version.ToString(), '-ExpectedUserSid', $account.SID.Value,
+            '-ReportPath', ('"{0}"' -f $resultPath)
+        )
+        $process = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $arguments -WorkingDirectory $checkRoot `
+            -Credential $credentials -LoadUserProfile -WindowStyle Hidden -PassThru
+        if (!$process.WaitForExit(180000)) { throw 'The standard-user package check exceeded its three-minute deadline.' }
+        if (!(Test-Path -LiteralPath $resultPath -PathType Leaf)) {
+            throw "The standard-user process exited without a report (exit $($process.ExitCode))."
+        }
+        $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
+        $report.standardUserRuntime = $result
+        if ($process.ExitCode -ne 0 -or $result['schemaVersion'] -ne 1 -or !$result['success'] -or !$result['standardUser']) {
+            throw "Standard-user package check failed at $($result['step']). $($result['error'])"
+        }
+        if (Get-AppxPackage -User $account.SID.Value -Name $name) {
+            throw 'The standard user still has the package registered.'
+        }
+    }
+    finally {
+        try {
+            if ($process -and !$process.HasExited) {
+                $process.Kill($true)
+                $null = $process.WaitForExit(5000)
+            }
+        }
+        finally {
+            if ($process) { $process.Dispose() }
+            if ($account) { Remove-LocalUser -SID $account.SID }
+        }
+    }
+}
+
 try {
     $user = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $report.runnerElevated = $user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -72,6 +149,11 @@ try {
     Import-Certificate -FilePath $cerFile -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
     & $signTool.FullName sign /sm /sha1 $certificate.Thumbprint /fd SHA256 $signed
     if ($LASTEXITCODE) { throw 'SignTool could not sign the isolated MSIX copy.' }
+
+    $report.step = 'standard_user_runtime'
+    Test-StandardUserPackage -SignedPackage $signed -Version $package.version
+
+    $report.step = 'install_runner_package'
     $attemptedInstall = $true
     Add-AppxPackage -Path $signed
     $installed = Get-AppxPackage -Name $name
@@ -136,5 +218,5 @@ finally {
             Remove-Item -LiteralPath "Cert:\LocalMachine\My\$($certificate.Thumbprint)" -DeleteKey
         }
     }
-    finally { $report | ConvertTo-Json | Set-Content -LiteralPath $reportFile -Encoding utf8 }
+    finally { $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reportFile -Encoding utf8 }
 }
