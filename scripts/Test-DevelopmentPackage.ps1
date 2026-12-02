@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Architecture,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [Parameter(Mandatory)][string]$ReportPath,
-    [string]$WackReportPath
+    [string]$WackReportPath,
+    [string]$UpgradeBaselineDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -43,7 +44,7 @@ function New-StandardUserAccessRule($Sid, [Security.AccessControl.FileSystemRigh
     )
 }
 
-function Test-StandardUserPackage([string]$SignedPackage, [version]$Version) {
+function Test-StandardUserPackage([string]$SignedPackage, [version]$Version, [string]$SignedBaseline, [version]$BaselineVersion) {
     $id = [Guid]::NewGuid().ToString('N')
     $checkRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) "DccwPlus-CI-$id"
     $account = $null
@@ -91,6 +92,11 @@ function Test-StandardUserPackage([string]$SignedPackage, [version]$Version) {
             '-PackageVersion', $Version.ToString(), '-ExpectedUserSid', $account.SID.Value,
             '-ReportPath', $resultPath
         )
+        if ($SignedBaseline) {
+            $baselineInput = Join-Path $checkRoot 'DccwPlusBaseline.msix'
+            Copy-Item -LiteralPath $SignedBaseline -Destination $baselineInput
+            $arguments += @('-BaselinePackagePath', $baselineInput, '-BaselineVersion', $BaselineVersion.ToString())
+        }
         foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
         # Leave Environment uninitialized so Windows builds it from the new user's loaded profile.
         $process = [Diagnostics.Process]::Start($start)
@@ -139,12 +145,43 @@ try {
     $report.unsignedSha256 = (Get-FileHash -LiteralPath $unsigned -Algorithm SHA256).Hash
     if ($report.unsignedSha256 -ne $package.sha256) { throw 'MSIX digest differs from the build evidence.' }
 
+    $baseline = $null
+    $unsignedBaseline = $null
+    if ($UpgradeBaselineDirectory) {
+        $report.step = 'verify_upgrade_baseline'
+        $baselineEvidence = Get-Content -LiteralPath (Join-Path $UpgradeBaselineDirectory 'evidence.json') -Raw | ConvertFrom-Json
+        $baselinePackages = @($baselineEvidence.packages | Where-Object architecture -CEQ $architectureName)
+        if ($baselineEvidence.schemaVersion -ne 1 -or $baselineEvidence.channel -ne 'development-upgrade-baseline' -or
+            $baselineEvidence.sourceCommit -cne '2c636ff48dfb373dffbdb62a6c98ff558d7cb050' -or $baselinePackages.Count -ne 1) {
+            throw 'Expected the pinned historical development package.'
+        }
+        $baseline = $baselinePackages[0]
+        if ($baseline.identity -cne $package.identity -or $baseline.publisher -cne $package.publisher -or
+            $baseline.version -ne '0.1.0.0' -or [version]$baseline.version -ge [version]$package.version -or
+            $baseline.file -cnotmatch "^packages/[A-Za-z0-9._-]+_${architectureName}\.msix$") {
+            throw 'The baseline must use the same identity and architecture with an older version.'
+        }
+        $unsignedBaseline = Join-Path $UpgradeBaselineDirectory $baseline.file
+        $baselineHash = (Get-FileHash -LiteralPath $unsignedBaseline -Algorithm SHA256).Hash
+        if ($baselineHash -ne $baseline.sha256) { throw 'The baseline MSIX digest differs from its build evidence.' }
+        $report.upgradeBaseline = [ordered]@{
+            sourceCommit = $baselineEvidence.sourceCommit
+            version = $baseline.version
+            unsignedSha256 = $baselineHash
+        }
+    }
+
     $report.step = 'sign_and_install'
     Import-Module Appx -UseWindowsPowerShell
     if (Get-AppxPackage -Name $name) { throw 'Expected a clean development package identity.' }
     $null = New-Item -Path $scratch -ItemType Directory
     $signed = Join-Path $scratch "DccwPlus-$architectureName.msix"
     Copy-Item -LiteralPath $unsigned -Destination $signed
+    $signedBaseline = $null
+    if ($unsignedBaseline) {
+        $signedBaseline = Join-Path $scratch "DccwPlus-baseline-$architectureName.msix"
+        Copy-Item -LiteralPath $unsignedBaseline -Destination $signedBaseline
+    }
     $sdkBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
     $signTool = Get-ChildItem -Path (Join-Path $sdkBin "10.*/$architectureName/signtool.exe") -File -ErrorAction SilentlyContinue |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
@@ -154,11 +191,18 @@ try {
     $cerFile = Join-Path $scratch 'development.cer'
     Export-Certificate -Cert $certificate -FilePath $cerFile | Out-Null
     Import-Certificate -FilePath $cerFile -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
-    & $signTool.FullName sign /sm /sha1 $certificate.Thumbprint /fd SHA256 $signed
-    if ($LASTEXITCODE) { throw 'SignTool could not sign the isolated MSIX copy.' }
+    foreach ($packageToSign in @($signed, $signedBaseline) | Where-Object { $_ }) {
+        & $signTool.FullName sign /sm /sha1 $certificate.Thumbprint /fd SHA256 $packageToSign
+        if ($LASTEXITCODE) { throw 'SignTool could not sign the isolated MSIX copy.' }
+    }
 
     $report.step = 'standard_user_runtime'
-    Test-StandardUserPackage -SignedPackage $signed -Version $package.version
+    $standardUserArguments = @{ SignedPackage = $signed; Version = $package.version }
+    if ($baseline) {
+        $standardUserArguments.SignedBaseline = $signedBaseline
+        $standardUserArguments.BaselineVersion = $baseline.version
+    }
+    Test-StandardUserPackage @standardUserArguments
 
     $report.step = 'install_runner_package'
     $attemptedInstall = $true

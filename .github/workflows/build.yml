@@ -8,6 +8,10 @@ on:
         description: Run Windows App Certification Kit on the x64 development MSIX
         type: boolean
         default: false
+      standard_user_upgrade:
+        description: Upgrade a standard user from the archived 0.1 development source on x64 and ARM64
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -38,6 +42,28 @@ jobs:
         with:
           name: DCCWPlus-build-logs
           path: artifacts/release-evidence/ci/logs/*.log
+      - name: Check out the 0.1 development upgrade baseline
+        if: inputs.standard_user_upgrade == true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 2c636ff48dfb373dffbdb62a6c98ff558d7cb050
+          path: artifacts/upgrade-baseline/source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: inputs.standard_user_upgrade == true
+        with:
+          global-json-file: artifacts/upgrade-baseline/source/global.json
+      - name: Build the historical packages
+        if: inputs.standard_user_upgrade == true
+        shell: pwsh
+        run: ./scripts/Build-DevelopmentUpgradeBaseline.ps1 -SourceDirectory artifacts/upgrade-baseline/source -OutputDirectory artifacts/upgrade-baseline/output
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.standard_user_upgrade == true
+        with:
+          name: DCCWPlus-development-upgrade-baseline
+          if-no-files-found: error
+          compression-level: 0
+          path: artifacts/upgrade-baseline/output/
   runtime:
     name: Windows ${{ matrix.label }} package runtime
     needs: windows
@@ -61,10 +87,16 @@ jobs:
         with:
           name: DCCWPlus-development-evidence
           path: artifacts/release-evidence/runtime-input
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.standard_user_upgrade == true
+        with:
+          name: DCCWPlus-development-upgrade-baseline
+          path: artifacts/upgrade-baseline/runtime-input
       - name: Install and run the development package
         shell: pwsh
         env:
           DCCWPP_RUN_WACK: ${{ inputs.wack_preflight && matrix.architecture == 'x64' }}
+          DCCWPP_RUN_UPGRADE: ${{ inputs.standard_user_upgrade }}
         run: |
           $arguments = @{
               Architecture = '${{ matrix.architecture }}'
@@ -73,6 +105,9 @@ jobs:
           }
           if ($env:DCCWPP_RUN_WACK -eq 'true') {
               $arguments.WackReportPath = 'artifacts/release-evidence/wack/certification.xml'
+          }
+          if ($env:DCCWPP_RUN_UPGRADE -eq 'true') {
+              $arguments.UpgradeBaselineDirectory = 'artifacts/upgrade-baseline/runtime-input'
           }
           ./scripts/Test-DevelopmentPackage.ps1 @arguments
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
