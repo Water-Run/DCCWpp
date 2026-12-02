@@ -47,7 +47,8 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         return ReadSnapshot(display, displays);
     }
 
-    private static GammaDeviceState ReadSnapshot(DisplayInfo display, IReadOnlyList<DisplayInfo> displays)
+    internal static GammaDeviceState ReadSnapshot(DisplayInfo display, IReadOnlyList<DisplayInfo> displays,
+        Func<string, GammaRamp>? readRamp = null)
     {
         if (display.TargetKey is null || display.SourceId is null)
             throw new ProfilePreviewException("display_identity_unavailable", "The display source identity is unavailable.");
@@ -56,10 +57,10 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         return new(display.Id, display.DeviceName, display.TargetKey,
             ReadTopologyFingerprint(displays), CalibrationService.IsExplicitSdr(display),
             display.Topology == "clone" || displays.Count(d => d.DeviceName == display.DeviceName) > 1,
-            ReadRamp(display.DeviceName), display.ProfileName, display.ProfileScope, display.SourceId, display.PersistenceKey,
+            (readRamp ?? ReadRamp)(display.DeviceName), display.ProfileName, display.ProfileScope, display.SourceId, display.PersistenceKey,
             display.Profile?.Mhc2Present, display.SelectedProfileScope,
             ActiveTopologySha256: WindowsDisplayService.ComputeTopologyHash(display.Topology, displays),
-            ProfileDeviceSha256: WindowsDisplayService.HashProfileDeviceKey(display.ProfileDeviceKey));
+            ProfileDeviceSha256: WindowsDisplayService.HashProfileDeviceKey(WindowsDisplayService.GetUniqueProfileDeviceKey(display, displays)));
     }
 
     // Older journals only contain this fingerprint. Keep its input stable for recovery.
@@ -428,6 +429,8 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
 
     internal static Action CaptureSystemDefaultGuard(GammaDeviceState state)
     {
+        if (!ProfilePreviewPolicy.IsHash(state.ProfileDeviceSha256))
+            throw new ProfilePreviewException("profile_device_unavailable", new LocalizationService()["ProfileDeviceUnavailable"]);
         var snapshot = ReadSystemDefault(state);
         return () => VerifySystemDefault(snapshot, () => ReadSystemDefaultName(state), InstalledProfileReader.ReadSha256);
     }

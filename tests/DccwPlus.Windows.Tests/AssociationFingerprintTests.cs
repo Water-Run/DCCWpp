@@ -412,6 +412,27 @@ public sealed class AssociationFingerprintTests
         Assert.Equal(canPreview ? "ready" : "profile_device_unavailable", plan.ReasonCode);
     }
 
+    [Fact]
+    public void AnIndependentPathLosesItsGammaDeviceEvidenceWhenAnotherPathSharesItsProfileDevice()
+    {
+        var target = Display with { Topology = "extend", HdrActive = false, AdvancedColorActive = false };
+        var other = target with
+        {
+            Id = "fedcba9876543210", DeviceName = @"\\.\DISPLAY2", TargetKey = "00000000:00000002:2",
+            SourceId = 2, ProfileDeviceKey = target.ProfileDeviceKey + "2"
+        };
+        var before = ReadSnapshot(target, [target, other], _ => GammaRamp.Identity());
+        var shared = ReadSnapshot(target, [target, other with { ProfileDeviceKey = target.ProfileDeviceKey!.ToUpperInvariant() }],
+            _ => GammaRamp.Identity());
+
+        Assert.False(shared.SharedSource);
+        Assert.Equal(before.TopologyFingerprint, shared.TopologyFingerprint);
+        Assert.Equal(WindowsDisplayService.HashProfileDeviceKey(target.ProfileDeviceKey), before.ProfileDeviceSha256);
+        Assert.Null(shared.ProfileDeviceSha256);
+        Assert.False(GammaCalibrationTransaction.SameTarget(before, shared));
+        Assert.Equal("profile_device_unavailable", Assert.Throws<ProfilePreviewException>(() => CaptureSystemDefaultGuard(shared)).Code);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

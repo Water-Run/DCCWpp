@@ -192,7 +192,8 @@ public sealed class CalibrationCompletionTests : IDisposable
     public void ReplayCanFinishAfterWindowsReassignsTheAdapterAndSource()
     {
         var oldPath = _displays.Items[0];
-        _displays.Items = [oldPath with { PersistenceKey = "path:" + new string('F', 64), ProfileName = "other.icc" }, Reconnected(oldPath)];
+        _displays.Items = [oldPath with { PersistenceKey = "path:" + new string('F', 64), ProfileName = "other.icc",
+            ProfileDeviceKey = DeviceKey + "-other" }, Reconnected(oldPath)];
         _sessions.Save(_session);
 
         var recovered = _service.CompleteLocked(_sessions.Load(_session.Id), replay: true);
@@ -218,6 +219,8 @@ public sealed class CalibrationCompletionTests : IDisposable
 
     [Theory]
     [InlineData("different-device", "pending", "profile_device_unavailable")]
+    [InlineData("shared-device", "pending", "profile_device_unavailable")]
+    [InlineData("racing-device", "pending", "profile_device_unavailable")]
     [InlineData("duplicate-identity", "pending", "display_identity_ambiguous")]
     [InlineData("wrong-scope", "failed", "profile_selection_changed")]
     [InlineData("changed-file", "failed", "profile_file_changed")]
@@ -226,9 +229,12 @@ public sealed class CalibrationCompletionTests : IDisposable
     public void ReconnectingDoesNotCompleteWithoutTheMatchingProfileAndDevice(string change, string status, string reason)
     {
         var active = Reconnected(_displays.Items[0]);
+        var other = _displays.Items[0] with { PersistenceKey = "path:" + new string('F', 64),
+            ProfileDeviceKey = DeviceKey.ToUpperInvariant() };
         _displays.Items = change switch
         {
             "different-device" => [active with { ProfileDeviceKey = DeviceKey + "2" }],
+            "shared-device" => [active, other],
             "duplicate-identity" => [active, _displays.Items[0]],
             "wrong-scope" => [active with { SelectedProfileScope = "system-wide" }],
             "hdr" => [active with { HdrActive = true, ColorState = "hdr" }],
@@ -237,6 +243,7 @@ public sealed class CalibrationCompletionTests : IDisposable
         _readHash = _ =>
         {
             if (change == "racing-selection") _displays.Items = [active with { ProfileName = "other.icc" }];
+            if (change == "racing-device") _displays.Items = [active, other];
             return change == "changed-file" ? new string('D', 64) : ProfileHash;
         };
 

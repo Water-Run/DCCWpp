@@ -205,6 +205,8 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
             }]);
         if (display.ProfileQueryStatus is not ("read" or "not-found") || display.SelectedProfileScope is not ("current-user" or "system-wide"))
             throw new ProfilePreviewException("profile_state_unavailable", text["ProfileStateUnavailable"]);
+        if (WindowsDisplayService.GetUniqueProfileDeviceKey(display, connected) is null)
+            throw new ProfilePreviewException("profile_device_unavailable", text["ProfileDeviceUnavailable"]);
         if (!replay && (display.Id != original.DisplayId || display.DeviceName != original.DeviceName || display.TargetKey != original.TargetKey
             || (original.SourceId is not null && display.SourceId != original.SourceId)
             || WindowsGammaCalibrationBackend.ReadTopologyFingerprint(connected) != original.TopologyFingerprint
