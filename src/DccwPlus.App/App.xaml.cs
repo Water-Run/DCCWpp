@@ -10,9 +10,11 @@ public partial class App : Application
     private Window? _window;
     public App()
     {
+        TraceWizardStart("constructor");
         UnhandledException += (_, e) => RecordFailure(e.Exception);
         DesktopIdentity.Initialize();
         InitializeComponent();
+        TraceWizardStart("xaml-initialized");
     }
     private static void RecordFailure(Exception exception)
     {
@@ -25,8 +27,9 @@ public partial class App : Application
     }
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        if (activation.Kind == ExtendedActivationKind.StartupTask)
+        TraceWizardStart("launched");
+        var request = WizardLaunchRequest.Parse(Environment.GetCommandLineArgs()[1..]);
+        if (request is null && AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask)
         {
             try
             {
@@ -36,14 +39,18 @@ public partial class App : Application
             finally { Exit(); }
             return;
         }
-        var request = WizardLaunchRequest.Parse(Environment.GetCommandLineArgs()[1..]);
         try
         {
+            TraceWizardStart(request is null ? "ordinary-launch" : "explicit-wizard");
             var window = new MainWindow();
             _window = window;
+            TraceWizardStart("window-created");
             var outcome = request is null ? WizardLaunchOutcome.Opened : window.PrepareWizardLaunch(request);
+            TraceWizardStart($"launch-outcome-{outcome}");
             window.Activate();
+            TraceWizardStart("window-activated");
             if (request is not null) await WizardLaunch.RespondAsync(request, outcome);
+            TraceWizardStart("reply-finished");
         }
         catch (Exception ex) when (request is not null)
         {
@@ -51,5 +58,14 @@ public partial class App : Application
             await WizardLaunch.RespondAsync(request, WizardLaunchOutcome.Failed);
             Exit();
         }
+    }
+
+    private static void TraceWizardStart(string stage)
+    {
+        string? trace = Environment.GetEnvironmentVariable("DCCWPP_WIZARD_TRACE_PATH");
+        if (trace is null) return;
+        try { File.AppendAllText(trace, $"{DateTimeOffset.UtcNow:O} {stage}{Environment.NewLine}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Debug.WriteLine(ex); }
     }
 }

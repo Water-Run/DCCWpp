@@ -68,6 +68,8 @@ try {
 
         $report.step = 'wizard_handoff'
         $started = Get-Date
+        $trace = Join-Path (Split-Path -Parent $ReportPath) 'wizard-trace.txt'
+        $env:DCCWPP_WIZARD_TRACE_PATH = $trace
         try {
             $handoff = Test-DccwWizardHandoff -InstalledPackage $installed -Executable $alias -PresetId $preset.id -RequireNonElevated
         }
@@ -83,6 +85,10 @@ try {
                 Where-Object { $_.Message -match 'DccwPlus\.App|DCCWPlus\.Development' } |
                 Select-Object -First 10 Id, ProviderName, Message)
             throw
+        }
+        finally {
+            $report.wizardTrace = if (Test-Path -LiteralPath $trace -PathType Leaf) { @(Get-Content -LiteralPath $trace) } else { @() }
+            Remove-Item -LiteralPath Env:DCCWPP_WIZARD_TRACE_PATH
         }
         $report.wizardPreflight = 'wizard_ready'
         foreach ($field in 'wizardHandoff', 'wizardDisplayRequested', 'winUiNativeArchitecture', 'calibrationSessionCount') {
