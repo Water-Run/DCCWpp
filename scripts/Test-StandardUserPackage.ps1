@@ -23,6 +23,13 @@ $report = [ordered]@{
 
 try {
     if (!$report.standardUser) { throw 'Expected the isolated non-administrator account.' }
+    $report.step = 'verify_profile'
+    $appData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if (!$appData -or $env:LOCALAPPDATA -ne $appData -or !(Test-Path -LiteralPath $appData -PathType Container)) {
+        throw 'The standard-user process did not get its loaded local application data path.'
+    }
+    $report.userProfileLoaded = $true
+    $report.step = 'import_appx'
     Import-Module Appx -UseWindowsPowerShell
     Import-Module (Join-Path $PSScriptRoot 'PackageRuntimeChecks.psm1')
     if (Get-AppxPackage -Name $packageName) { throw 'Expected a clean package registration for the new user.' }
@@ -38,7 +45,6 @@ try {
         $report.packageArchitecture = $installed.Architecture.ToString()
 
         $report.step = 'cli_alias'
-        $appData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
         $alias = Join-Path $appData 'Microsoft/WindowsApps/dccwpp.exe'
         $status = (Invoke-DccwAgentCli $alias @('status')).data
         if (!$status.packaged -or $status.dataDirectory -ne (Join-Path $appData 'DCCW++')) {

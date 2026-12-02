@@ -55,8 +55,6 @@ function Test-StandardUserPackage([string]$SignedPackage, [version]$Version) {
         if ($account.SID -notin @(Get-LocalGroupMember -SID $usersSid | ForEach-Object SID)) {
             Add-LocalGroupMember -SID $usersSid -Member $account
         }
-        $credentials = [pscredential]::new(('.\' + $account.Name), $password)
-
         $null = New-Item -ItemType Directory -Path $checkRoot
         $acl = Get-Acl -LiteralPath $checkRoot
         $acl.SetAccessRuleProtection($true, $false)
@@ -79,14 +77,23 @@ function Test-StandardUserPackage([string]$SignedPackage, [version]$Version) {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $checkRoot
         }
         $script = Join-Path $checkRoot 'Test-StandardUserPackage.ps1'
+        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.LoadUserProfile = $true
+        $start.UserName = $account.Name
+        $start.Domain = '.'
+        $start.Password = $password
+        $start.WorkingDirectory = $checkRoot
         $arguments = @(
-            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $script),
-            '-PackagePath', ('"{0}"' -f $inputPackage), '-Architecture', $architectureName,
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script,
+            '-PackagePath', $inputPackage, '-Architecture', $architectureName,
             '-PackageVersion', $Version.ToString(), '-ExpectedUserSid', $account.SID.Value,
-            '-ReportPath', ('"{0}"' -f $resultPath)
+            '-ReportPath', $resultPath
         )
-        $process = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $arguments -WorkingDirectory $checkRoot `
-            -Credential $credentials -LoadUserProfile -WindowStyle Hidden -PassThru
+        foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
+        # Leave Environment uninitialized so Windows builds it from the new user's loaded profile.
+        $process = [Diagnostics.Process]::Start($start)
         if (!$process.WaitForExit(180000)) { throw 'The standard-user package check exceeded its three-minute deadline.' }
         if (!(Test-Path -LiteralPath $resultPath -PathType Leaf)) {
             throw "The standard-user process exited without a report (exit $($process.ExitCode))."
