@@ -13,27 +13,30 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$adminSid = [Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
 $packageName = 'DCCWPlus.Development'
 $report = [ordered]@{
     schemaVersion = 1
     success = $false
     step = 'verify_user'
-    standardUser = $identity.User.Value -eq $ExpectedUserSid -and $identity.Groups -notcontains $adminSid
+    standardUser = $false
     interactive = [Environment]::UserInteractive
 }
 
 try {
-    if (!$report.standardUser) { throw 'Expected the isolated non-administrator account.' }
+    if ($identity.User.Value -ne $ExpectedUserSid) { throw 'Expected the isolated non-administrator account.' }
     $report.step = 'verify_profile'
     $appData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     if (!$appData -or $env:LOCALAPPDATA -ne $appData -or !(Test-Path -LiteralPath $appData -PathType Container)) {
         throw 'The standard-user process did not get its loaded local application data path.'
     }
     $report.userProfileLoaded = $true
+    $report.step = 'verify_user'
+    Import-Module (Join-Path $PSScriptRoot 'PackageRuntimeChecks.psm1')
+    $report.desktopContext = Get-DccwDesktopContext
+    if (!$report.desktopContext.standardUser) { throw 'Expected the isolated non-administrator account.' }
+    $report.standardUser = $true
     $report.step = 'import_appx'
     Import-Module Appx -UseWindowsPowerShell
-    Import-Module (Join-Path $PSScriptRoot 'PackageRuntimeChecks.psm1')
     if (Get-AppxPackage -Name $packageName) { throw 'Expected a clean package registration for the new user.' }
 
     $alias = Join-Path $appData 'Microsoft/WindowsApps/dccwpp.exe'
@@ -114,13 +117,12 @@ try {
             $report.observationPreserved = $true
         }
 
-        $report.step = 'wizard_preflight'
-        $plan = (Invoke-DccwAgentCli $alias @('wizard', 'open', '--preset', $preset.id, '--dry-run')).data
-        if ($plan.changesDisplay -or $plan.presetId -ne $preset.id -or $plan.reasonCode -notin @('wizard_ready', 'wizard_desktop_unavailable')) {
-            throw "Unexpected standard-user wizard preflight result ($($plan.reasonCode))."
+        $report.step = 'wizard_handoff'
+        $handoff = Test-DccwWizardHandoff -InstalledPackage $installed -Executable $alias -PresetId $preset.id -RequireNonElevated
+        $report.wizardPreflight = 'wizard_ready'
+        foreach ($field in 'wizardHandoff', 'wizardDisplayRequested', 'winUiNativeArchitecture', 'calibrationSessionCount') {
+            $report[$field] = $handoff[$field]
         }
-        $report.wizardPreflight = $plan.reasonCode
-        $report.calibrationSessionCount = @((Invoke-DccwAgentCli $alias @('calibration', 'sessions')).data).Count
         if ($report.calibrationSessionCount -ne 0) { throw 'The standard-user checks created a calibration session.' }
     }
     finally {
@@ -137,5 +139,5 @@ catch {
     throw
 }
 finally {
-    $report | ConvertTo-Json | Set-Content -LiteralPath $ReportPath -Encoding utf8
+    $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $ReportPath -Encoding utf8
 }

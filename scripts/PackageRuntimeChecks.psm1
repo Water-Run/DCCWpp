@@ -1,5 +1,91 @@
 Set-StrictMode -Version Latest
 
+function Get-DccwDesktopContext {
+    if (!('DccwPlus.TestDesktopSession' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace DccwPlus
+{
+    public static class TestDesktopSession
+    {
+        private const uint CurrentSession = unchecked((uint)-1);
+        private const int UserName = 5, DomainName = 7, ClientProtocol = 16;
+        private const int TokenElevationType = 18, DefaultToken = 1;
+
+        public static bool HasDefaultToken(SafeAccessTokenHandle token)
+        {
+            int elevation, size;
+            return GetTokenInformation(token, TokenElevationType, out elevation, sizeof(int), out size) && elevation == DefaultToken;
+        }
+
+        public static string Account()
+        {
+            var user = ReadText(UserName);
+            var domain = ReadText(DomainName);
+            if (string.IsNullOrEmpty(user)) return null;
+            return string.IsNullOrEmpty(domain) ? user : domain + "\\" + user;
+        }
+
+        public static bool? IsConsole()
+        {
+            IntPtr buffer;
+            uint size;
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, CurrentSession, ClientProtocol, out buffer, out size)) return null;
+            try { return size >= sizeof(ushort) ? (bool?)(Marshal.ReadInt16(buffer) == 0) : null; }
+            finally { WTSFreeMemory(buffer); }
+        }
+
+        private static string ReadText(int infoClass)
+        {
+            IntPtr buffer;
+            uint size;
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, CurrentSession, infoClass, out buffer, out size)) return null;
+            try { return size >= sizeof(char) ? Marshal.PtrToStringUni(buffer, (int)(size / sizeof(char))).TrimEnd('\0') : null; }
+            finally { WTSFreeMemory(buffer); }
+        }
+
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool WTSQuerySessionInformationW(IntPtr server, uint session, int infoClass, out IntPtr buffer, out uint size);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr buffer);
+
+        [DllImport("advapi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int infoClass, out int value, int valueSize, out int size);
+    }
+}
+'@ -ErrorAction Stop
+    }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        $adminSid = [Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
+        $owner = [DccwPlus.TestDesktopSession]::Account()
+        $ownsSession = $null
+        if ($owner -eq $identity.Name) {
+            $ownsSession = $true
+        }
+        elseif ($owner) {
+            try {
+                $ownerSid = [Security.Principal.NTAccount]::new($owner).Translate([Security.Principal.SecurityIdentifier])
+                $ownsSession = $ownerSid.Value -eq $identity.User.Value
+            }
+            catch [Security.Principal.IdentityNotMappedException] { }
+        }
+        return [ordered]@{
+            interactive = [Environment]::UserInteractive
+            localConsole = [DccwPlus.TestDesktopSession]::IsConsole()
+            sessionOwnedByProcessUser = $ownsSession
+            standardUser = [DccwPlus.TestDesktopSession]::HasDefaultToken($identity.AccessToken) -and $identity.Groups -notcontains $adminSid
+        }
+    }
+    finally { $identity.Dispose() }
+}
+
 function Invoke-DccwAgentCli {
     [CmdletBinding()]
     param(
@@ -170,4 +256,4 @@ namespace DccwPlus
     }
 }
 
-Export-ModuleMember -Function Invoke-DccwAgentCli, Test-DccwWizardHandoff
+Export-ModuleMember -Function Get-DccwDesktopContext, Invoke-DccwAgentCli, Test-DccwWizardHandoff

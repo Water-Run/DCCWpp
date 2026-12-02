@@ -2,6 +2,16 @@
 
 验收条目保留测试时使用的构建 ID。历史合并前的构建 ID 对应当时的包和 CI 记录。
 
+## 2026-12-02 · 修复普通用户的装包向导冷启动
+
+- 显式 CLI 向导请求先从启动参数解析。普通启动和登录任务继续通过 Windows App SDK 取得激活信息。带跟踪的构建 `f3966ca` 在 Windows Server 2025 x64 和 Windows 11 ARM64 下从普通用户别名打开了原生窗口，回执匹配所选屏和预设，校准会话数均为零。与之前的两架构超时结果对照后，将不含跟踪代码的改动提取到主分支。[双架构启动跟踪](https://github.com/Water-Run/DCCWpp/actions/runs/46834016328)
+- 正式运行检查覆盖普通用户实际 WinUI 交接，并记录登录桌面归属。新增独立的本地控制台检查。本机 UAC 筛选管理员令牌在读取安装包前被正确拒绝。Windows 11 本地普通用户的独立运行记录仍待补充。[本地验收](STORE.md)
+- Release 构建通过 494 项单元及模拟测试与 176 项本机 CLI 进程检查，x64 和 ARM64 开发 MSIX 均通过内容校验。本机前后全桌面只读采样一致，报告位于 `artifacts/verified-wizard-launch/d1c182fd-fb95-4a59-a6fe-c4d22087eb7c/`。
+
+## 2026-12-02 · 双架构升级与 x64 认证工具包预检
+
+- 构建 `11c9484` 通过双架构开发包升级及运行检查。相同构建的 x64 签名开发包通过 WACK 预检。原始 XML 为完整运行，13 项必需检查全部通过。两项可选检查仍报告 WinUI 元数据 GUID 重复，以及应用和运行时中的进程启动 API 与可执行文件引用。Store 签名包与 Partner Center 认证仍待完成。[升级和预检工件](https://github.com/Water-Run/DCCWpp/actions/runs/46834211238)
+
 ## 2026-12-02 · 普通用户从 0.1 原地升级到 0.2
 
 - 测试构建 `f073368` 在托管 Windows Server 2025 x64 build 26100 和 Windows 11 ARM64 build 26200 从源码 `2c636ff` 的 `0.1.0.0` 原地升级到 `0.2.0.0`。两个普通用户的预设和显示观察均读回，别名和向导预演继续可用，启动任务保持默认禁用。校准会话数均为零，开发包均已卸载。正常构建路径也通过双架构运行检查。[升级报告、基线包及源码](https://github.com/Water-Run/DCCWpp/actions/runs/46832302156) · [正常构建结果](https://github.com/Water-Run/DCCWpp/actions/runs/46832299832)

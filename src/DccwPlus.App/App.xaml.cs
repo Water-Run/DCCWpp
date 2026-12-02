@@ -25,8 +25,9 @@ public partial class App : Application
     }
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        if (activation.Kind == ExtendedActivationKind.StartupTask)
+        var request = WizardLaunchRequest.Parse(Environment.GetCommandLineArgs()[1..]);
+        // Explicit CLI launches already carry the activation request. Shell activation is needed for sign-in startup.
+        if (request is null && AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask)
         {
             try
             {
@@ -36,7 +37,6 @@ public partial class App : Application
             finally { Exit(); }
             return;
         }
-        var request = WizardLaunchRequest.Parse(Environment.GetCommandLineArgs()[1..]);
         try
         {
             var window = new MainWindow();
