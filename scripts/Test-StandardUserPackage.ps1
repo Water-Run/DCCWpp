@@ -66,13 +66,12 @@ try {
         }
         $report.presetRoundTrip = $true
 
-        $report.step = 'wizard_preflight'
-        $plan = (Invoke-DccwAgentCli $alias @('wizard', 'open', '--preset', $preset.id, '--dry-run')).data
-        if ($plan.changesDisplay -or $plan.presetId -ne $preset.id -or $plan.reasonCode -notin @('wizard_ready', 'wizard_desktop_unavailable')) {
-            throw "Unexpected standard-user wizard preflight result ($($plan.reasonCode))."
+        $report.step = 'wizard_handoff'
+        $handoff = Test-DccwWizardHandoff -InstalledPackage $installed -Executable $alias -PresetId $preset.id -RequireNonElevated
+        $report.wizardPreflight = 'wizard_ready'
+        foreach ($field in 'wizardHandoff', 'wizardDisplayRequested', 'winUiNativeArchitecture', 'calibrationSessionCount') {
+            $report[$field] = $handoff[$field]
         }
-        $report.wizardPreflight = $plan.reasonCode
-        $report.calibrationSessionCount = @((Invoke-DccwAgentCli $alias @('calibration', 'sessions')).data).Count
         if ($report.calibrationSessionCount -ne 0) { throw 'The standard-user checks created a calibration session.' }
     }
     finally {
