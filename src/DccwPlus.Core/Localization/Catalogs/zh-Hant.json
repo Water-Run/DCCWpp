@@ -60,6 +60,7 @@
   "RestoreProfileChanged": "Windows 選用的預設色彩設定檔或範圍發生變更。",
   "RestoreCurveChanged": "目前的 Gamma 曲線與此顯示器的已記錄曲線不相符。",
   "RestoreDataUnavailable": "無法讀取已儲存的校正資料。",
+  "RestoreBindingFilesInvalid": "已略過無法驗證的還原繫結檔案（{0} 個）。",
   "RestoreReasonCode": "記錄的原因代碼為 {0}。",
   "CalibrationSavedWithoutBinding": "已選用 ICC 設定檔。無法儲存用於登入還原的顯示器繫結。",
   "CalibrationSavedBindingPending": "已選用 ICC 設定檔。本機預設或登入還原記錄尚待完成。",

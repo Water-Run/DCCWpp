@@ -233,6 +233,13 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     assert call("bindings", "enable", key)["restoreEnabled"] is True
     plan = call("bindings", "restore", "--dry-run")
     assert plan["applied"] is False and plan["bindings"][0]["reasonCode"] == "display_disconnected"
+    damaged_binding = binding_path.with_name("unreadable.json")
+    damaged_binding.write_text("{", encoding="utf-8")
+    partial_plan = call("bindings", "restore", "--dry-run")
+    assert partial_plan["reason"] == "restore_plan" and partial_plan["applied"] is False
+    assert partial_plan["bindings"] == plan["bindings"] and partial_plan["invalidBindingFiles"] == [damaged_binding.name]
+    assert damaged_binding.read_text(encoding="utf-8") == "{"
+    damaged_binding.unlink()
     assert call("bindings", "disable", key)["restoreEnabled"] is False
     assert call("presets", "bindings", created["id"])[0]["persistenceKey"] == key
     assert call("presets", "delete", created["id"], expected=4)["code"] == "preset_in_use"

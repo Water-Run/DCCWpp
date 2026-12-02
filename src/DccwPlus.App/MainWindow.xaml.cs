@@ -337,8 +337,9 @@ public sealed partial class MainWindow : Window
         {
             string? selectedKey = (BindingPicker.SelectedItem as BindingOption)?.Binding.PersistenceKey;
             _lastRestore = _bindings.LastStartupReport();
-            UpdateRestoreReport();
-            var bindings = _bindings.List();
+            var library = _bindings.Inspect();
+            UpdateRestoreReport(library.InvalidFiles.Count);
+            var bindings = library.Bindings;
             var displays = bindings.Count == 0 ? [] : new WindowsDisplayService().Enumerate();
             var options = bindings.Select(binding =>
             {
@@ -360,25 +361,25 @@ public sealed partial class MainWindow : Window
         finally { _updatingBindings = false; }
     }
 
-    private void UpdateRestoreReport()
+    private void UpdateRestoreReport(int invalidBindingFiles)
     {
-        if (_lastRestore is not { } report)
-        {
-            RestoreReportText.Text = Model.Text["RestoreReportNone"];
-            return;
-        }
-
-        string trigger = Model.Text[report.Trigger switch
-        {
-            "sign_in" => "RestoreTriggerSignIn",
-            "resume" => "RestoreTriggerResume",
-            "display_changed" => "RestoreTriggerDisplayChanged",
-            _ => "RestoreTriggerUnknown"
-        }];
         var culture = CultureInfo.GetCultureInfo(Model.Text.EffectiveLanguage);
-        string time = report.Time.ToLocalTime().ToString("g", culture);
-        string summary = string.Format(culture, Model.Text["RestoreReportSummary"], time, trigger);
-        if (report.Reason != "restore_finished") summary += " " + DescribeRestoreReason(report.Reason);
+        string summary = Model.Text["RestoreReportNone"];
+        if (_lastRestore is { } report)
+        {
+            string trigger = Model.Text[report.Trigger switch
+            {
+                "sign_in" => "RestoreTriggerSignIn",
+                "resume" => "RestoreTriggerResume",
+                "display_changed" => "RestoreTriggerDisplayChanged",
+                _ => "RestoreTriggerUnknown"
+            }];
+            string time = report.Time.ToLocalTime().ToString("g", culture);
+            summary = string.Format(culture, Model.Text["RestoreReportSummary"], time, trigger);
+            if (report.Reason != "restore_finished") summary += " " + DescribeRestoreReason(report.Reason);
+        }
+        if (invalidBindingFiles > 0)
+            summary += " " + string.Format(culture, Model.Text["RestoreBindingFilesInvalid"], invalidBindingFiles);
         RestoreReportText.Text = summary;
     }
 

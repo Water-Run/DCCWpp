@@ -118,6 +118,51 @@ public sealed class CoreTests : IDisposable
         Assert.Empty(store.List().Presets);
     }
     [Fact]
+    public void AnInvalidBindingDoesNotHideOtherBindingsOrPermitPresetDeletion()
+    {
+        var presets = new PresetStore(_root);
+        var preset = CalibrationPreset.Create("Calibration");
+        presets.Add(preset);
+        var store = new CalibrationBindingStore(_root);
+        var healthy = TestBinding(preset.Id, 'A');
+        var damaged = TestBinding(preset.Id, 'B');
+        store.Save(damaged);
+        string path = Assert.Single(Directory.GetFiles(Path.Combine(_root, "display-bindings")));
+        File.WriteAllBytes(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(damaged with { Ramp = null! }, ProfilePreviewStore.Json));
+        store.Save(healthy);
+
+        var available = store.Inspect();
+        Assert.Equal(healthy.PersistenceKey, Assert.Single(available.Bindings).PersistenceKey);
+        Assert.Equal(Path.GetFileName(path), Assert.Single(available.InvalidFiles));
+        Assert.NotNull(store.Find(healthy.PersistenceKey));
+        Assert.Throws<InvalidDataException>(() => store.Find(damaged.PersistenceKey));
+        Assert.Equal(healthy.PersistenceKey, store.Remove(healthy.PersistenceKey).PersistenceKey);
+        Assert.Throws<InvalidDataException>(() => presets.Delete(preset.Id));
+        Assert.Equal(preset, presets.Get(preset.Id));
+        Assert.True(File.Exists(path));
+    }
+    [Fact]
+    public void DuplicateMonitorIdentitiesAreUnavailableForAutomaticRestore()
+    {
+        var store = new CalibrationBindingStore(_root);
+        var binding = TestBinding(Guid.NewGuid(), 'A');
+        store.Save(binding);
+        store.Save(binding with { PersistenceKey = binding.PersistenceKey.ToLowerInvariant(), RestoreEnabled = false });
+
+        var library = store.Inspect();
+        Assert.Empty(library.Bindings);
+        Assert.Equal(2, library.InvalidFiles.Count);
+        Assert.Equal(2, store.List().Count);
+    }
+
+    private static CalibrationBinding TestBinding(Guid presetId, char keyDigit) => new()
+    {
+        PersistenceKey = "path:" + new string(keyDigit, 64), IdentityKind = "device-path", DisplayName = "Test display",
+        PresetId = presetId, ProfileName = "DCCWPlus-test.icc", ProfileSha256 = new string('A', 64),
+        Ramp = GammaRamp.Identity(), RestoreEnabled = true, SavedAt = DateTimeOffset.UtcNow
+    };
+
+    [Fact]
     public void ExportCannotReplaceAnotherManagedPreset()
     {
         var store = new PresetStore(_root);

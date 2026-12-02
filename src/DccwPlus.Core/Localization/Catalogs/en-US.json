@@ -60,6 +60,7 @@
   "RestoreProfileChanged": "Windows selected a different default color profile or profile scope.",
   "RestoreCurveChanged": "The current gamma curve differs from the one recorded for this display.",
   "RestoreDataUnavailable": "The saved calibration data could not be read.",
+  "RestoreBindingFilesInvalid": "Skipped restore binding files that could not be verified ({0}).",
   "RestoreReasonCode": "Recorded reason code {0}.",
   "CalibrationSavedWithoutBinding": "The ICC profile is selected. The display binding could not be saved for sign-in restore.",
   "CalibrationSavedBindingPending": "The ICC profile is selected. Local preset or sign-in restore records are still pending.",

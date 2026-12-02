@@ -67,6 +67,31 @@ public sealed class CalibrationCompletionTests : IDisposable
         Assert.Empty(new PreviewRecoveryService(_root).List());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LocalRecordCompletionRejectsOnlyTheUnreadableTargetBinding(bool damagedTarget)
+    {
+        string directory = Path.Combine(_root, "display-bindings");
+        Directory.CreateDirectory(directory);
+        string damaged = Path.Combine(directory, "other-binding.json");
+        if (damagedTarget)
+        {
+            _bindings.Save(Existing(_session.InstalledProfile!));
+            damaged = Assert.Single(Directory.GetFiles(directory));
+        }
+        File.WriteAllText(damaged, "{");
+
+        var intent = _service.CaptureIntent(_session);
+        var result = _service.CompleteLocked(_session with { BindingIntent = intent }, replay: true);
+
+        Assert.Equal(!damagedTarget, intent is not null);
+        Assert.Equal(damagedTarget ? "failed" : "saved", result.BindingStatus);
+        Assert.Equal("{", File.ReadAllText(damaged));
+        Assert.Equal(damagedTarget ? 0 : 1, _bindings.Inspect().Bindings.Count);
+        Assert.Equal(damagedTarget ? 0 : 1, _presets.List().Presets.Count);
+    }
+
     [Fact]
     public void ReplayAfterTheBindingWasWrittenPreservesItsTimestampAndOptIn()
     {

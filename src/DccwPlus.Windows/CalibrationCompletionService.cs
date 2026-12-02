@@ -229,7 +229,7 @@ internal sealed class CalibrationCompletionService(string root, IDisplayService 
         return device;
     }
 
-    private CalibrationBinding? FindBinding(string? key) => key is null ? null : _bindings.List().SingleOrDefault(binding => binding.PersistenceKey == key);
+    private CalibrationBinding? FindBinding(string? key) => key is null ? null : _bindings.Find(key);
 
     private void EnsurePreset(CalibrationPreset preset)
     {
