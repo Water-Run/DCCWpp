@@ -14,8 +14,6 @@ internal static class DisplayConfigurationQuery
     private const uint PathSupportsVirtualMode = 0x00000008;
     private const int SourceModeType = 1;
     private const int ErrorInsufficientBuffer = 122;
-    private const int DefaultDisplayProfile = 4; // CPST_NONE selects the standard display profile.
-    private const int ExtendedDisplayProfile = 8; // CPST_EXTENDED_DISPLAY_COLOR_MODE
 
     public static string? ReadActivePathStamp()
     {
@@ -311,12 +309,7 @@ internal static class DisplayConfigurationQuery
     private readonly record struct TargetDetails(string? FriendlyName, string? MonitorPath);
     internal readonly record struct ColorProbe(string State, bool? HdrActive, bool? AdvancedColorActive)
     {
-        public int? ProfileSubtype => State switch
-        {
-            "sdr" or "wcg" => DefaultDisplayProfile,
-            "hdr" => ExtendedDisplayProfile,
-            _ => null
-        };
+        public int? ProfileSubtype => WindowsColorProfileQuery.ProfileSubtype(State);
     }
 }
 

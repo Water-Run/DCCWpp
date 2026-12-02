@@ -15,22 +15,29 @@ public sealed class CalibrationCapture
     private readonly Func<string, GammaRamp> _readRamp;
     private readonly Func<string, byte[]> _readProfile;
     private readonly Func<bool> _isRemoteSession;
+    private readonly Func<WindowsColorProfileQuery.Luid, uint, int, int, string?>? _readProfileDefault;
 
     public CalibrationCapture() : this(new WindowsDisplayService().Probe,
-        WindowsGammaCalibrationBackend.ReadRamp, InstalledProfileReader.ReadBytes, WindowsDisplaySession.IsRemote) { }
+        WindowsGammaCalibrationBackend.ReadRamp, InstalledProfileReader.ReadBytes, WindowsDisplaySession.IsRemote,
+        WindowsColorProfileQuery.ReadDefault) { }
 
     internal CalibrationCapture(Func<DisplayProbe> probe, Func<string, GammaRamp> readRamp, Func<string, byte[]> readProfile,
-        Func<bool>? isRemoteSession = null)
+        Func<bool>? isRemoteSession = null,
+        Func<WindowsColorProfileQuery.Luid, uint, int, int, string?>? readProfileDefault = null)
     {
         _probe = probe;
         _readRamp = readRamp;
         _readProfile = readProfile;
         _isRemoteSession = isRemoteSession ?? (() => false);
+        _readProfileDefault = readProfileDefault;
     }
 
-    public CalibrationCaptureReport Read(string? displayId = null) => ReadEvidence(displayId).Report;
+    public CalibrationCaptureReport Read(string? displayId = null) => ReadEvidence(displayId, includeProfileDefaults: true).Report;
 
-    internal CalibrationCaptureEvidence ReadEvidence(string? displayId = null)
+    internal CalibrationCaptureEvidence ReadEvidence(string? displayId = null) =>
+        ReadEvidence(displayId, includeProfileDefaults: false);
+
+    private CalibrationCaptureEvidence ReadEvidence(string? displayId, bool includeProfileDefaults)
     {
         bool remote = _isRemoteSession();
         var before = _probe();
@@ -40,10 +47,10 @@ public sealed class CalibrationCapture
         if (displayId is not null && selected.Length == 0)
             throw new KeyNotFoundException("The requested display is not connected.");
 
-        var evidence = selected.Select(display => ReadDisplay(display, displays, remote)).ToArray();
+        var evidence = selected.Select(display => ReadDisplay(display, displays, remote, includeProfileDefaults)).ToArray();
         var samples = evidence.Select(item => item.Sample).ToArray();
         RequireUnchangedDisplayState(before.Topology, displays, remote);
-        if (!samples.SequenceEqual(selected.Select(display => ReadDisplay(display, displays, remote).Sample)))
+        if (!samples.SequenceEqual(selected.Select(display => ReadDisplay(display, displays, remote, includeProfileDefaults).Sample)))
             throw CaptureStateChanged();
         // Equal file and ramp samples can still belong to an outdated path or default association.
         RequireUnchangedDisplayState(before.Topology, displays, remote);
@@ -68,14 +75,10 @@ public sealed class CalibrationCapture
     private static DisplayInfo[] Select(DisplayInfo[] displays, string? id) =>
         id is null ? displays : displays.Where(display => display.Id == id).ToArray();
 
-    private DisplayCalibrationEvidence ReadDisplay(DisplayInfo display, IReadOnlyList<DisplayInfo> displays, bool remote)
+    private DisplayCalibrationEvidence ReadDisplay(DisplayInfo display, IReadOnlyList<DisplayInfo> displays, bool remote,
+        bool includeProfileDefaults)
     {
-        string? profileHash = null;
-        if (display.ProfileName is { } profile)
-        {
-            try { profileHash = Convert.ToHexString(SHA256.HashData(_readProfile(profile))); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
-        }
+        string? profileHash = display.ProfileName is { } profile ? ReadProfileHash(profile) : null;
         GammaRamp? logicalRamp = null;
         string? rampHash = null;
         string? blocked = remote ? "remote_session_blocked" : WindowsGammaCalibrationBackend.SdrBlockReason(display, displays);
@@ -90,9 +93,45 @@ public sealed class CalibrationCapture
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or ProfilePreviewException) { curveStatus = "curve_read_failed"; }
         }
+        var defaults = includeProfileDefaults ? ReadProfileDefaults(display, profileHash) : null;
         var sample = new DisplayCalibrationCapture(display.Id, display.Name, display.IsPrimary, display.ColorState, display.PersistenceKey,
             display.ProfileName, display.ProfileScope, display.SelectedProfileScope, display.ProfileQueryStatus,
-            profileHash, curveStatus, rampHash);
+            profileHash, curveStatus, rampHash, defaults);
         return new(display, sample, logicalRamp);
+    }
+
+    private string? ReadProfileHash(string profile)
+    {
+        try { return Convert.ToHexString(SHA256.HashData(_readProfile(profile))); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
+
+    private CapturedProfileDefaults? ReadProfileDefaults(DisplayInfo display, string? effectiveHash)
+    {
+        if (_readProfileDefault is not { } readDefault) return null;
+        if (display.TargetKey is not { } target || display.SourceId is not uint source
+            || WindowsColorProfileQuery.ProfileSubtype(display.ColorState) is not int subtype)
+            return new(new("unavailable"), new("unavailable"));
+        var adapter = WindowsColorProfileQuery.Adapter(target);
+        var currentUser = Read(WindowsColorProfileQuery.CurrentUser);
+        var systemWide = Read(WindowsColorProfileQuery.SystemWide);
+
+        // The scoped reads must agree with the effective selection observed in the display probe.
+        bool usesCurrentUser = display.SelectedProfileScope == "current-user" && currentUser.Status != "not-found";
+        var effective = usesCurrentUser ? currentUser : systemWide;
+        string? scope = effective.ProfileName is null ? null : usesCurrentUser ? "current-user" : "system-wide";
+        if (effective.Status != "unavailable" && display.ProfileQueryStatus is "read" or "not-found"
+            && (!ProfilePreviewPolicy.EqualName(display.ProfileName, effective.ProfileName) || display.ProfileScope != scope))
+            throw CaptureStateChanged();
+        return new(currentUser, systemWide);
+
+        CapturedProfileDefault Read(int scope)
+        {
+            string? name;
+            try { name = readDefault(adapter, source, scope, subtype); }
+            catch (ProfilePreviewException) { return new("unavailable"); }
+            if (name is null) return new("not-found");
+            return new("read", name, ProfilePreviewPolicy.EqualName(name, display.ProfileName) ? effectiveHash : ReadProfileHash(name));
+        }
     }
 }

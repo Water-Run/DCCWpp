@@ -4,9 +4,14 @@ using System.Text.Json.Serialization;
 
 namespace DccwPlus.Core.Calibration;
 
+public sealed record CapturedProfileDefault(string Status, string? ProfileName = null, string? ProfileSha256 = null);
+
+public sealed record CapturedProfileDefaults(CapturedProfileDefault CurrentUser, CapturedProfileDefault SystemWide);
+
 public sealed record DisplayCalibrationCapture(string DisplayId, string Name, bool IsPrimary, string ColorState,
     string? PersistenceKey, string? ProfileName, string? ProfileScope, string? SelectedProfileScope,
-    string? ProfileQueryStatus, string? ProfileSha256, string CurveStatus, string? LogicalRampSha256);
+    string? ProfileQueryStatus, string? ProfileSha256, string CurveStatus, string? LogicalRampSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapturedProfileDefaults? ProfileDefaults = null);
 
 public sealed record CalibrationCaptureReport(int SchemaVersion, DateTimeOffset CapturedAt, int WindowsBuild,
     string OsArchitecture, string Topology, IReadOnlyList<DisplayCalibrationCapture> Displays, string? TopologySha256 = null,
@@ -15,7 +20,8 @@ public sealed record CalibrationCaptureReport(int SchemaVersion, DateTimeOffset 
 
 public static class CalibrationCaptureCodec
 {
-    private const int MaxBytes = 256 * 1024;
+    // Allow a full report with escaped display and profile names even when redirected as UTF-16.
+    private const int MaxBytes = 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -98,6 +104,20 @@ public static class CalibrationCaptureCodec
             || (display.LogicalRampSha256 is not null && display.CurveStatus != "logical_ramp_readable"))
             throw InvalidCapture();
         if (display.ProfileName is { } profile) IccProfileInspector.ValidateFileName(profile);
+        if (display.ProfileDefaults is { } defaults)
+        {
+            ValidateProfileDefault(defaults.CurrentUser);
+            ValidateProfileDefault(defaults.SystemWide);
+        }
+    }
+
+    private static void ValidateProfileDefault(CapturedProfileDefault? profile)
+    {
+        if (profile is null || profile.Status is not ("read" or "not-found" or "unavailable")
+            || (profile.Status == "read") != (profile.ProfileName is not null)
+            || (profile.ProfileSha256 is not null && (profile.ProfileName is null || !ProfilePreviewPolicy.IsHash(profile.ProfileSha256))))
+            throw InvalidCapture();
+        if (profile.ProfileName is { } name) IccProfileInspector.ValidateFileName(name);
     }
 
     private static bool IsToken(string? value) => value is { Length: >= 1 and <= 48 }

@@ -7,6 +7,14 @@ namespace DccwPlus.Windows;
 internal static class WindowsColorProfileQuery
 {
     internal const int SystemWide = 0, CurrentUser = 1, Icc = 0, StandardDisplay = 4;
+    private const int ExtendedDisplay = 8;
+
+    internal static int? ProfileSubtype(string colorState) => colorState switch
+    {
+        "sdr" or "wcg" => StandardDisplay,
+        "hdr" => ExtendedDisplay,
+        _ => null
+    };
 
     internal static EffectiveProfile TryReadEffective(Luid adapter, uint source, int subtype)
     {

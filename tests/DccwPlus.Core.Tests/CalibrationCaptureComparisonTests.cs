@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using DccwPlus.Core.Calibration;
 using Xunit;
 
@@ -31,6 +33,75 @@ public sealed class CalibrationCaptureComparisonTests
         var difference = Assert.Single(result.Displays);
         Assert.Equal("changed", difference.ProfileStatus);
         Assert.Equal("matched", difference.LogicalRampStatus);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChangedInactiveDefaultIsReportedEvenWhenTheEffectiveStateMatches(bool useSystemWide)
+    {
+        var active = new CapturedProfileDefault("read", Sample.ProfileName, Hash);
+        var inactive = new CapturedProfileDefault("read", "inactive.icc", Hash);
+        var replaced = inactive with { ProfileSha256 = OtherHash };
+        var before = useSystemWide
+            ? Sample with { ProfileScope = "system-wide", SelectedProfileScope = "system-wide", ProfileDefaults = new(inactive, active) }
+            : Sample with { ProfileDefaults = new(active, inactive) };
+        var after = before with { ProfileDefaults = useSystemWide ? new(replaced, active) : new(active, replaced) };
+
+        var result = CalibrationCaptureComparison.Compare(Report(before), Report(after));
+        Assert.Equal("changed", result.Status);
+        var difference = Assert.Single(result.Displays);
+        Assert.Equal("matched", difference.ProfileStatus);
+        Assert.Equal("matched", difference.LogicalRampStatus);
+        Assert.Equal(useSystemWide ? "changed" : "matched", difference.CurrentUserDefaultStatus);
+        Assert.Equal(useSystemWide ? "matched" : "changed", difference.SystemWideDefaultStatus);
+    }
+
+    [Theory]
+    [InlineData("not-found", null, "matched")]
+    [InlineData("unavailable", null, "inconclusive")]
+    [InlineData("read", "unreadable.icc", "inconclusive")]
+    public void ScopedDefaultComparisonDistinguishesMissingAndUnreadableEvidence(string queryStatus, string? fileName,
+        string expected)
+    {
+        var sample = Sample with { ProfileDefaults = new(new("read", Sample.ProfileName, Hash), new(queryStatus, fileName)) };
+        var result = CalibrationCaptureComparison.Compare(Report(sample), Report(sample));
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(expected, Assert.Single(result.Displays).SystemWideDefaultStatus);
+        var legacy = CalibrationCaptureComparison.Compare(Report(Sample), Report(sample));
+        Assert.Equal("matched", legacy.Status);
+        Assert.Null(Assert.Single(legacy.Displays).SystemWideDefaultStatus);
+    }
+
+    [Theory]
+    [InlineData("read", "../outside.icc", null)]
+    [InlineData("read", "profile.icc", "bad-hash")]
+    [InlineData("not-found", "profile.icc", null)]
+    [InlineData("unknown", null, null)]
+    public void ScopedDefaultsAreValidated(string queryStatus, string? name, string? hash)
+    {
+        var malformed = Sample with { ProfileDefaults = new(new(queryStatus, name, hash), new("not-found")) };
+        Assert.Throws<InvalidDataException>(() => CalibrationCaptureComparison.Compare(Report(malformed), Report(Sample)));
+    }
+
+    [Fact]
+    public void FullCaptureWithLongLocalizedNamesCanBeReadFromUtf16()
+    {
+        string active = new string('中', 251) + ".icc";
+        string inactive = new string('色', 251) + ".icc";
+        var displays = Enumerable.Range(0, 64).Select(index => Sample with
+        {
+            DisplayId = index.ToString("x16"),
+            Name = new string('屏', 128),
+            ProfileName = active,
+            ProfileDefaults = new(new("read", active, Hash), new("read", inactive, Hash))
+        }).ToArray();
+        var report = Report(Sample) with { Displays = displays, ActiveDisplayCount = displays.Length };
+        string json = JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+        var bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(json)).ToArray();
+
+        Assert.Equal(displays, CalibrationCaptureCodec.Decode(bytes).Displays);
     }
 
     [Fact]

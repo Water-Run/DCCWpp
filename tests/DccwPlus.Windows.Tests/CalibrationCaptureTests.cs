@@ -47,6 +47,69 @@ public sealed class CalibrationCaptureTests
     }
 
     [Fact]
+    public void CaptureReadsBothDefaultScopesAndDistinguishesFallbackFromAnExplicitUserDefault()
+    {
+        var display = Display() with { SelectedProfileScope = "current-user" };
+        var capture = new CalibrationCapture(() => new("extend", [display]), _ => GammaRamp.Identity(),
+            _ => [1], readProfileDefault: (adapter, source, scope, subtype) =>
+            {
+                Assert.Equal(1u, adapter.Low);
+                Assert.Equal(1u, source);
+                Assert.Equal(WindowsColorProfileQuery.StandardDisplay, subtype);
+                return scope == WindowsColorProfileQuery.CurrentUser ? null : display.ProfileName;
+            });
+
+        var sample = Assert.Single(capture.Read().Displays);
+        var defaults = Assert.IsType<CapturedProfileDefaults>(sample.ProfileDefaults);
+        Assert.Equal(new("not-found"), defaults.CurrentUser);
+        Assert.Equal(new("read", sample.ProfileName, sample.ProfileSha256), defaults.SystemWide);
+        Assert.NotNull(sample.ProfileSha256);
+        Assert.Equal("system-wide", sample.ProfileScope);
+    }
+
+    [Fact]
+    public void CaptureRejectsAnInactiveDefaultChangingDuringTheFinalCurveRead()
+    {
+        var display = Display();
+        int reads = 0;
+        var capture = new CalibrationCapture(() => new("extend", [display]), _ =>
+        {
+            reads++;
+            return GammaRamp.Identity();
+        }, _ => [1], readProfileDefault: (_, _, scope, _) => scope == WindowsColorProfileQuery.SystemWide
+            ? display.ProfileName : reads == 1 ? "inactive.icc" : "replacement.icc");
+
+        Assert.Equal("capture_state_changed", Assert.Throws<ProfilePreviewException>(() => capture.Read()).Code);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public void CaptureRejectsScopedEvidenceThatDisagreesWithTheEffectiveDisplayState()
+    {
+        var display = Display();
+        var capture = new CalibrationCapture(() => new("extend", [display]), _ => GammaRamp.Identity(),
+            _ => [1], readProfileDefault: (_, _, _, _) => "other.icc");
+
+        Assert.Equal("capture_state_changed", Assert.Throws<ProfilePreviewException>(() => capture.Read()).Code);
+        Assert.Equal(display.ProfileName, Assert.Single(capture.ReadEvidence().Report.Displays).ProfileName);
+    }
+
+    [Fact]
+    public void CapturePreservesAvailableEvidenceWhenOneScopeCannotBeRead()
+    {
+        var display = Display();
+        var capture = new CalibrationCapture(() => new("extend", [display]), _ => GammaRamp.Identity(), _ => [1],
+            readProfileDefault: (_, _, scope, _) => scope == WindowsColorProfileQuery.SystemWide ? display.ProfileName
+                : throw new ProfilePreviewException("profile_state_unavailable", "Default unavailable."));
+
+        var sample = Assert.Single(capture.Read().Displays);
+        var defaults = Assert.IsType<CapturedProfileDefaults>(sample.ProfileDefaults);
+        Assert.Equal("unavailable", defaults.CurrentUser.Status);
+        Assert.Equal("read", defaults.SystemWide.Status);
+        Assert.NotNull(sample.LogicalRampSha256);
+    }
+
+    [Fact]
     public void RemoteCaptureKeepsProfileEvidenceWithoutReadingTheLogicalCurve()
     {
         var capture = new CalibrationCapture(() => new("extend", [Display()]),

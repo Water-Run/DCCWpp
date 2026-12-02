@@ -1,7 +1,8 @@
 namespace DccwPlus.Core.Calibration;
 
 public sealed record DisplayCaptureDifference(string DisplayId, string Status, string? ProfileStatus, string? LogicalRampStatus,
-    DisplayCalibrationCapture? Before, DisplayCalibrationCapture? After);
+    DisplayCalibrationCapture? Before, DisplayCalibrationCapture? After,
+    string? CurrentUserDefaultStatus = null, string? SystemWideDefaultStatus = null);
 
 public sealed record CaptureComparisonResult(int SchemaVersion, string Status, string TopologyStatus,
     bool SameOsBuildAndArchitecture, DateTimeOffset BeforeCapturedAt, DateTimeOffset AfterCapturedAt,
@@ -53,18 +54,33 @@ public static class CalibrationCaptureComparison
 
         string profile = CompareProfile(before, after);
         string curve = CompareHashes(before.LogicalRampSha256, after.LogicalRampSha256);
-        string status = before.IsPrimary != after.IsPrimary || profile == Changed || curve == Changed ? Changed
-            : profile == Matched && curve == Matched ? Matched : Inconclusive;
-        return new(id, status, profile, curve, before, after);
+        string? currentUser = CompareProfileDefault(before.ProfileDefaults?.CurrentUser, after.ProfileDefaults?.CurrentUser);
+        string? systemWide = CompareProfileDefault(before.ProfileDefaults?.SystemWide, after.ProfileDefaults?.SystemWide);
+        string status = before.IsPrimary != after.IsPrimary || profile == Changed || curve == Changed
+            || currentUser == Changed || systemWide == Changed ? Changed
+            : profile == Matched && curve == Matched && currentUser != Inconclusive && systemWide != Inconclusive ? Matched : Inconclusive;
+        return new(id, status, profile, curve, before, after, currentUser, systemWide);
+    }
+
+    private static string? CompareProfileDefault(CapturedProfileDefault? before, CapturedProfileDefault? after)
+    {
+        if (before is null || after is null) return null;
+        if (before.Status == "unavailable" || after.Status == "unavailable") return Inconclusive;
+        return CompareProfileFiles(before.ProfileName, before.ProfileSha256, after.ProfileName, after.ProfileSha256);
     }
 
     private static string CompareProfile(DisplayCalibrationCapture before, DisplayCalibrationCapture after)
     {
         if (before.ProfileQueryStatus is not ("read" or "not-found") || after.ProfileQueryStatus is not ("read" or "not-found"))
             return Inconclusive;
-        if (!ProfilePreviewPolicy.EqualName(before.ProfileName, after.ProfileName) || before.ProfileScope != after.ProfileScope
-            || before.SelectedProfileScope != after.SelectedProfileScope) return Changed;
-        return before.ProfileName is null ? Matched : CompareHashes(before.ProfileSha256, after.ProfileSha256);
+        if (before.ProfileScope != after.ProfileScope || before.SelectedProfileScope != after.SelectedProfileScope) return Changed;
+        return CompareProfileFiles(before.ProfileName, before.ProfileSha256, after.ProfileName, after.ProfileSha256);
+    }
+
+    private static string CompareProfileFiles(string? beforeName, string? beforeHash, string? afterName, string? afterHash)
+    {
+        if (!ProfilePreviewPolicy.EqualName(beforeName, afterName)) return Changed;
+        return beforeName is null ? Matched : CompareHashes(beforeHash, afterHash);
     }
 
     private static string CompareHashes(string? before, string? after) => before is null || after is null ? Inconclusive

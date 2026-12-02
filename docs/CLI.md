@@ -107,13 +107,15 @@ dccwpp bindings restore --dry-run --json
 
 Windows 提供足够的活动路径和桌面几何信息时，采样还会记录 `topologySha256`。摘要涵盖全桌面的目标和源、分辨率、位置、刷新率及色彩模式，即使只返回某一屏的采样。旧采样没有该字段时仍可比较逐屏证据。
 
-两轮 ICC 文件和逻辑曲线读回之间、以及最后一轮读回之后，采样都会重新核对全桌面的活动路径、配置设备、ICC 关联及会话类型。即使两次曲线或文件摘要相同，检测到上述变化也会返回退出码 4 和 `capture_state_changed`。按会话和按屏核对已保存校准都使用这套采样逻辑。[Windows 活动显示路径](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig)
+两轮 ICC 文件和逻辑曲线读回之间、以及最后一轮读回之后，采样都会重新核对全桌面的活动路径、配置设备、生效的 ICC 关联及会话类型。即使两次曲线或文件摘要相同，检测到上述变化也会返回退出码 4 和 `capture_state_changed`。按会话和按屏核对已保存校准都使用这套生效状态的采样逻辑。[Windows 活动显示路径](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig)
+
+`calibration capture` 还在两轮读回中分别从 Windows 查询 `profileDefaults.currentUser` 和 `profileDefaults.systemWide`。这两个条目各自记录 `status`、`profileName` 和 `profileSha256`。状态为 `read` 时表示读取到默认 ICC 的文件名，文件无法读取时摘要为 `null`。`not-found` 表示该作用域没有默认 ICC，`unavailable` 表示无法查询。每用户范围无默认 ICC、实际回退到系统范围时，仍会单独记录两个范围。若查询结果与同轮的生效状态不一致，或两轮之间检测到默认 ICC 变化，命令返回 `capture_state_changed`。[Windows 默认 ICC 查询](https://learn.microsoft.com/en-us/windows/win32/api/icm/nf-icm-colorprofilegetdisplaydefault)
 
 `activeDisplayCount` 是此次探测到的活动显示器总数。使用 `--display` 时，`displays` 只包含指定目标，`activeDisplayCount` 仍记录总数。请用新版比较命令读取含此字段的采样。新版也支持缺少此字段的旧采样。
 
 采样的 `isRemoteSession` 记录 Windows 是否将当前会话识别为远程桌面。远程采样保留可读取的 ICC 关联、作用域及文件摘要，曲线状态为 `remote_session_blocked`，曲线摘要为 `null`。如果采样期间会话类型改变，命令返回 `capture_state_changed`。
 
-`calibration compare` 只读取两份采样文件。它支持 `--json` 输出的成功封装和未封装的采样，单个文件上限为 256 KiB，接受 UTF-8 和带 BOM 的 UTF-16 LE。无效采样返回退出码 2 和 `invalid_capture`。可按以下方式保存样本并比对。
+`calibration compare` 只读取两份采样文件。它支持 `--json` 输出的成功封装和未封装的采样，单个文件上限为 1 MiB，接受 UTF-8 和带 BOM 的 UTF-16 LE。含 `profileDefaults` 的采样使用新版比较命令。无效采样返回退出码 2 和 `invalid_capture`。可按以下方式保存样本并比对。
 
 ```powershell
 dccwpp.exe calibration capture --json > before.json
@@ -124,7 +126,9 @@ dccwpp.exe calibration compare before.json after.json --json
 
 比对按 `displayId` 配对，逐屏返回 `profileStatus`、`logicalRampStatus` 和前后原始条目。只有一侧有条目时报告 `before-only` 或 `after-only`。检测到持久显示身份变化时报告 `identity-changed`。色彩模式或身份变化时不比较该屏的 ICC 和曲线。两次都明确无默认关联且作用域一致时，ICC 状态可以匹配。仅缺少摘要或无法查询时返回 `inconclusive`。
 
-退出码 0 表示成功生成比较报告。`status: matched` 需要拓扑摘要、Windows build 与架构一致，并且两侧采样的显示器均有匹配的 ICC 和曲线证据。`changed` 表示采样发现明确变化，其余情况为 `inconclusive`。若一份报告来自远程桌面而另一份来自本地，`sameSessionType` 为 `false`，整体比较为 `inconclusive`。旧报告缺少会话字段时，`sameSessionType` 为 `null`，其余字段沿用原比较规则。`colorAccuracyVerified` 固定为 false。
+逐屏的 `currentUserDefaultStatus` 和 `systemWideDefaultStatus` 分别核对对应作用域的文件名和摘要。即使 `profileStatus: matched`，任一作用域发生明确变化时，该屏仍报告 `changed`。任一份旧采样没有 `profileDefaults` 时，这两个比对字段为 `null`，该屏沿用原比较规则。
+
+退出码 0 表示成功生成比较报告。`status: matched` 需要拓扑摘要、Windows build 与架构一致，并且两侧采样的显示器均有匹配的生效 ICC 和曲线证据。若两侧都记录了各作用域的默认 ICC，还需要两个作用域的比对结果均为 `matched`。`changed` 表示采样发现明确变化，其余情况为 `inconclusive`。若一份报告来自远程桌面而另一份来自本地，`sameSessionType` 为 `false`，整体比较为 `inconclusive`。旧报告缺少会话字段时，`sameSessionType` 为 `null`，其余字段沿用原比较规则。`colorAccuracyVerified` 固定为 false。
 
 验收未选中屏幕时，请用同一 Windows 用户和桌面采集全桌面，核对 `status: matched` 和 `fullDesktopCoverage: true`。只有两份采样都包含本次探测到的每台活动显示器且至少有一台时，覆盖字段才为 `true`。任一份只采集部分显示器或未探测到显示器时为 `false`。缺少旧报告的总数时，无法确定覆盖范围的情况返回 `null`。覆盖字段只表示采样范围，逐屏证据仍以对应的比较结果为准。
 

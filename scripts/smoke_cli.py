@@ -112,6 +112,17 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     assert comparison["status"] == "matched" and comparison["colorAccuracyVerified"] is False
     assert comparison["sameSessionType"] is None
     assert comparison["fullDesktopCoverage"] is None
+    assert comparison["displays"][0]["currentUserDefaultStatus"] is None
+    defaults = dict(currentUser=dict(status="read", profileName="user.icc", profileSha256="C" * 64),
+                    systemWide=dict(status="not-found"))
+    scoped_sample = dict(sample, selectedProfileScope="system-wide", profileDefaults=defaults)
+    before_file.write_text(json.dumps(dict(capture, displays=[scoped_sample])), encoding="utf-8")
+    defaults["currentUser"]["profileSha256"] = "D" * 64
+    after_file.write_text(json.dumps(dict(capture, displays=[scoped_sample])), encoding="utf-8")
+    comparison = call(*compare_args)
+    difference = comparison["displays"][0]
+    assert comparison["status"] == "changed" and difference["profileStatus"] == "matched"
+    assert difference["currentUserDefaultStatus"] == "changed" and difference["systemWideDefaultStatus"] == "matched"
     for active_count, full_coverage in ((1, True), (2, False)):
         scoped_capture = dict(capture, activeDisplayCount=active_count)
         for path in (before_file, after_file):
@@ -514,6 +525,12 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
             sample = capture["displays"][0]
             for key in ("profileSha256", "logicalRampSha256"):
                 value = sample[key]
+                assert value is None or (len(value) == 64 and int(value, 16) >= 0)
+            assert set(sample["profileDefaults"]) == {"currentUser", "systemWide"}
+            for default in sample["profileDefaults"].values():
+                assert default["status"] in {"read", "not-found", "unavailable"}
+                assert (default["status"] == "read") == (default["profileName"] is not None)
+                value = default["profileSha256"]
                 assert value is None or (len(value) == 64 and int(value, 16) >= 0)
             assert (sample["curveStatus"] == "logical_ramp_readable") == (sample["logicalRampSha256"] is not None)
             if capture["isRemoteSession"]:
