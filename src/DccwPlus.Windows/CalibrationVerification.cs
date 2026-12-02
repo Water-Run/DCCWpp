@@ -50,7 +50,7 @@ public sealed class CalibrationVerification
             return Inconclusive(session, "calibration_not_confirmed");
 
         using var gate = DisplayMutationLock.Acquire();
-        if (HasInterruptedPreview(_sessions.Sessions()))
+        if (HasInterruptedPreview(_sessions.Inspect()))
             return Inconclusive(session, "recovery_required");
         return Evaluate(session);
     }
@@ -58,8 +58,8 @@ public sealed class CalibrationVerification
     public DisplayCalibrationInspection InspectDisplay(string displayId, DisplayInfo? expected = null)
     {
         using var gate = DisplayMutationLock.Acquire();
-        var sessions = _sessions.Sessions();
-        if (HasInterruptedPreview(sessions)) return new(displayId, "recovery_required");
+        var journals = _sessions.Inspect();
+        if (HasInterruptedPreview(journals)) return new(displayId, "recovery_required");
 
         var capture = _capture(displayId);
         var inspection = new DisplayCalibrationInspection(displayId, "display_identity_ambiguous", capture.Report.CapturedAt);
@@ -71,7 +71,7 @@ public sealed class CalibrationVerification
         if (expected is not null && MonitorIdentity.ResolveSelectedDisplay(expected, connected, hadAmbiguousIdentity: true)?.Id != displayId)
             return inspection with { ReasonCode = "capture_state_changed" };
 
-        var candidates = sessions.Where(session => IsSavedCalibration(session)
+        var candidates = journals.Sessions.Where(session => IsSavedCalibration(session)
             && MonitorIdentity.MatchesSavedDisplay(session.Original, display))
             .OrderByDescending(session => ProfilePreviewPolicy.EqualName(session.InstalledProfile, display.ProfileName));
         string reason = "no_saved_calibration";
@@ -164,8 +164,8 @@ public sealed class CalibrationVerification
     }
 
     // A stopped worker can leave a temporary curve or ICC selected after its lock is released.
-    private bool HasInterruptedPreview(IReadOnlyList<GammaCalibrationSession> sessions) =>
-        _recovery.List(sessions).Any(item => item.Kind != "binding" && item.Status != "prepared");
+    private bool HasInterruptedPreview(PreviewJournalInspection<GammaCalibrationSession> journals) =>
+        _recovery.List(journals).Any(item => item.Kind != "binding" && item.Status != "prepared");
 
     private static CalibrationVerificationReport Inconclusive(GammaCalibrationSession session, string reason) =>
         new(session.Id, session.Status, "inconclusive", reason) { SavedProfile = session.InstalledProfile };

@@ -211,6 +211,7 @@
   "CalibrationSuperseded": "Another application changed the display. DCCW++ has stopped its preview.",
   "RecoveryTitle": "A preview is unfinished",
   "RecoveryMessage": "Resolve unfinished previews before calibrating again. Reconnect any disconnected display that a preview changed so DCCW++ can restore it.",
+  "RecoveryJournalUnreadable": "DCCW++ could not read the preview journals for {0}. New previews and recovery are paused until the journals can be read.",
   "RecoveryBusy": "Another display operation is running. Wait for it to finish, then retry recovery.",
   "DisplayOperationBusy": "Another display operation is running. Wait for it to finish and try again.",
   "RecoveryFinished": "The unfinished previews have been resolved.",

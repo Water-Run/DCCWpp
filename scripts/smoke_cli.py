@@ -269,6 +269,18 @@ with tempfile.TemporaryDirectory(prefix="dccwpp-cli-") as directory:
     pending = call("recovery", "status")["sessions"]
     assert len(pending) == 1 and pending[0]["sessionId"] == str(interrupted_id)
     assert pending[0]["kind"] == "calibration" and pending[0]["needsRecovery"] is True
+    damaged_id = uuid4()
+    damaged_state = data / "profile-previews" / damaged_id.hex / "state.json"
+    damaged_state.parent.mkdir(parents=True)
+    damaged_state.write_text("{", encoding="utf-8")
+    diagnosis = call("recovery", "status")["sessions"]
+    unreadable = dict(sessionId=str(damaged_id), kind="profile", status="unreadable",
+                      reasonCode="preview_journal_unreadable", needsRecovery=True)
+    assert diagnosis == pending + [unreadable]
+    blocked_restore = call("bindings", "restore", "--dry-run")
+    assert blocked_restore["reason"] == "recovery_required" and blocked_restore["recoveries"] == diagnosis
+    assert not blocked_restore["applied"] and damaged_state.read_text(encoding="utf-8") == "{"
+    damaged_state.unlink()
     assert call("calibration", "confirm", str(interrupted_id), expected=4)["code"] == "recovery_required"
     assert not interrupted.with_name("command.json").exists()
     assert interrupted.read_bytes() == document

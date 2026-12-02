@@ -27,16 +27,19 @@ public sealed class GammaCalibrationStore(string root) : IGammaCalibrationJourna
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
     }
-    public IReadOnlyList<GammaCalibrationSession> Sessions()
+    public IReadOnlyList<GammaCalibrationSession> Sessions() =>
+        PreviewJournalDirectory.Read(_root, Find).OrderByDescending(session => session.StartedAt).ToArray();
+
+    public PreviewJournalInspection<GammaCalibrationSession> Inspect()
     {
-        if (!Directory.Exists(_root)) return [];
-        return Directory.EnumerateDirectories(_root).Select(Path.GetFileName).Where(n => Guid.TryParseExact(n, "N", out _))
-            .Select(n => Guid.ParseExact(n!, "N")).Where(id => File.Exists(Path.Combine(DirectoryFor(id), "state.json")))
-            .Select(Load).OrderByDescending(s => s.StartedAt).ToArray();
+        var unreadable = new List<Guid>();
+        var sessions = PreviewJournalDirectory.Read(_root, Find, unreadable).OrderByDescending(session => session.StartedAt).ToArray();
+        return new(sessions, unreadable);
     }
     private static void Validate(GammaCalibrationSession session)
     {
         if (session.SchemaVersion != 1 || session.Id == Guid.Empty || session.Original is null || session.Preset is null
+            || session.Original.Ramp is null || session.Candidate is null || session.LastWritten is null
             || session.ExpiresAt.Year is < 2020 or > 2100 || session.StartedAt.Year is < 2020 or > 2100
             || (session.ProfileRollbackMayResetCurve && (!session.ProfileCommitStarted || session.IsBindingRestore)))
             throw new InvalidDataException("Invalid calibration session.");

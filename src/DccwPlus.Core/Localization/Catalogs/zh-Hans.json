@@ -211,6 +211,7 @@
   "CalibrationSuperseded": "其他应用改变了显示效果，DCCW++ 已结束本次预览。",
   "RecoveryTitle": "有预览尚未结束",
   "RecoveryMessage": "请先处理未结束的预览，再开始新的校准。如果预览已更改某台断开的显示器，请重新连接以尝试恢复。",
+  "RecoveryJournalUnreadable": "无法读取会话 {0} 的预览日志。日志恢复可读前，新预览和恢复操作已暂停。",
   "RecoveryBusy": "另一项显示操作正在运行。请等待它结束，再重试恢复。",
   "DisplayOperationBusy": "另一项显示操作正在运行。请等待它结束后再试。",
   "RecoveryFinished": "未结束的预览已处理完毕。",

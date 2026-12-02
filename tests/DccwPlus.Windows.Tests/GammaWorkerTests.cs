@@ -700,6 +700,78 @@ public sealed class GammaWorkerTests : IDisposable
         Assert.Equal(request, File.ReadAllBytes(requestPath));
     }
 
+    [Theory]
+    [InlineData("calibration", "json")]
+    [InlineData("calibration", "directory")]
+    [InlineData("calibration", "missing-ramp")]
+    [InlineData("profile", "json")]
+    [InlineData("profile", "directory")]
+    [InlineData("profile", "missing-profile")]
+    public async Task UnreadableJournalIsIdentifiedAndBlocksAllNewWrites(string damagedKind, string damage)
+    {
+        var gamma = new SimulatedGammaBackend();
+        var profile = new SimulatedProfileBackend();
+        var gammaStore = new GammaCalibrationStore(_root);
+        var profileStore = new ProfilePreviewStore(_root);
+        var gammaId = Guid.NewGuid();
+        var profileId = Guid.NewGuid();
+        var gammaSession = new GammaCalibrationTransaction(gamma, gammaStore).Begin(gammaId,
+            CalibrationPreset.Create("Initial", new() { RedGain = .9 }), gamma.State.DisplayId, 30);
+        var profileSession = new ProfilePreviewTransaction(profile, profileStore).Begin(profileId, profile.State.DisplayId, "candidate.icc", 30);
+        int writes = gamma.Writes;
+        var requestOnly = Guid.NewGuid();
+        AtomicFile.Write(Path.Combine(gammaStore.DirectoryFor(requestOnly), "request.json"), "{}"u8.ToArray());
+        Guid unreadable = Guid.NewGuid();
+        string path = Path.Combine(damagedKind == "calibration" ? gammaStore.DirectoryFor(unreadable) : profileStore.DirectoryFor(unreadable),
+            "state.json");
+        byte[] invalid = damage switch
+        {
+            "missing-ramp" => JsonSerializer.SerializeToUtf8Bytes(gammaSession with { Id = unreadable, Candidate = null! }, ProfilePreviewStore.Json),
+            "missing-profile" => JsonSerializer.SerializeToUtf8Bytes(profileSession with
+            {
+                Id = unreadable, Original = profileSession.Original with { Profiles = [null!] }
+            }, ProfilePreviewStore.Json),
+            _ => "{"u8.ToArray()
+        };
+        if (damage == "directory") Directory.CreateDirectory(path);
+        else AtomicFile.Write(path, invalid);
+
+        var service = new PreviewRecoveryService(_root);
+        var pending = service.List();
+        Assert.Equal(3, pending.Count);
+        var unreadableItem = Assert.Single(pending, item => item.SessionId == unreadable);
+        Assert.Equal(damagedKind, unreadableItem.Kind);
+        Assert.Equal("unreadable", unreadableItem.Status);
+        Assert.Equal("preview_journal_unreadable", unreadableItem.ReasonCode);
+        Assert.True(unreadableItem.NeedsRecovery);
+        Assert.DoesNotContain(pending, item => item.SessionId == requestOnly);
+        var blocked = Assert.Throws<ProfilePreviewException>(service.RequireNoInterruptedPreview);
+        Assert.Equal("recovery_required", blocked.Code);
+        Assert.Contains(unreadable.ToString("D"), blocked.Message, StringComparison.Ordinal);
+        PreviewRecoveryReport result;
+        using (DisplayMutationLock.Acquire())
+            result = service.RecoverLocked(gamma, profile);
+        Assert.Equal("recovery_required", result.Reason);
+        Assert.Contains(unreadableItem, result.Sessions);
+        var dryRun = new CalibrationBindingService(_root).Restore(dryRun: true);
+        Assert.Equal("recovery_required", dryRun.Reason);
+        Assert.Contains(unreadableItem, dryRun.Recoveries);
+        var directIcc = await Assert.ThrowsAsync<ProfilePreviewException>(() => new ProfilePreviewClient(_root, "unused").RecoverAsync(profileId));
+        Assert.Equal("recovery_required", directIcc.Code);
+        var directGamma = await Assert.ThrowsAsync<ProfilePreviewException>(() => new GammaPreviewClient(_root, "unused").RecoverAsync(gammaId));
+        Assert.Equal("recovery_required", directGamma.Code);
+        Guid attempt = Guid.NewGuid();
+        Assert.Equal(4, GammaPreviewHost.Run(_root, gammaId, () => gamma, attemptId: attempt, recover: true));
+        Assert.Equal("recovery_required", ProfilePreviewStore.Read<ProfileWorkerError>(
+            PreviewWorkerFiles.ErrorPath(gammaStore.DirectoryFor(gammaId), attempt)).Code);
+        Assert.Equal("previewing", gammaStore.Load(gammaId).Status);
+        Assert.Equal("previewing", profileStore.Load(profileId).Status);
+        Assert.Equal(writes, gamma.Writes);
+        Assert.Equal("candidate.icc", profile.State.CurrentProfile);
+        if (damage == "directory") Assert.True(Directory.Exists(path));
+        else Assert.Equal(invalid, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public async Task RecoveryUsesTheSavedSessionAndKeepsTheRequest()
     {

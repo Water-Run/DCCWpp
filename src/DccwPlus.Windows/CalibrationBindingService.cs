@@ -55,7 +55,11 @@ public sealed class CalibrationBindingService(string root)
         if (getCancellationReason?.Invoke() is { } canceled) return Report(canceled);
 
         var recovery = new PreviewRecoveryService(root);
-        if (dryRun && recovery.List().Any(item => item.Kind != "binding")) return Report("recovery_required");
+        if (dryRun)
+        {
+            var pending = recovery.List();
+            if (pending.Any(item => item.Kind != "binding")) return Report("recovery_required", recoveries: pending);
+        }
         var recoveryReport = dryRun ? null : recovery.RecoverLocked();
         var recoveries = recoveryReport?.Sessions ?? [];
         if (recoveryReport?.Reason == "preview_busy") return Report("preview_busy", recoveries: recoveries);

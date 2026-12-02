@@ -97,6 +97,7 @@ public sealed class GammaPreviewClient(string root, string workerExecutable)
     public Task<GammaCalibrationSession> RecoverAsync(Guid id)
     {
         var session = _store.Load(id);
+        if (session.NeedsBindingCompletion || session.NeedsRecovery) new PreviewRecoveryService(root).RequireReadableJournals();
         if (session.NeedsBindingCompletion) return Task.Run(() => new CalibrationCompletionService(root).Recover(id));
         return session.NeedsRecovery ? LaunchAsync(id, recover: true) : Task.FromResult(session);
     }

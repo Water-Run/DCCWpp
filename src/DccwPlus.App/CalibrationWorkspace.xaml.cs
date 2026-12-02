@@ -1280,16 +1280,19 @@ public sealed partial class CalibrationWorkspace : UserControl
         if (_model is null) return;
         try
         {
-            if (HasPendingPreviewRecovery)
+            var records = _recovery.List();
+            var unreadable = records.Where(s => s.ReasonCode == PreviewRecoveryService.UnreadableJournalReason).ToArray();
+            if (HasPendingPreviewRecovery && !unreadable.Any(s => s.Kind == "calibration" && s.SessionId == _session?.Id))
             {
                 ReloadSession();
                 UpdateUi();
             }
-            var pending = _recovery.List().Where(s => s.Kind != "calibration" || s.SessionId != _session?.Id
-                || HasPendingPreviewRecovery).ToArray();
+            var pending = records.Where(s => s.Kind != "calibration" || s.SessionId != _session?.Id || HasPendingPreviewRecovery
+                || s.ReasonCode == PreviewRecoveryService.UnreadableJournalReason).ToArray();
             bool onlyBindings = pending.Length > 0 && pending.All(s => s.Kind == "binding");
             RecoveryNotice.Title = _model.Text[onlyBindings ? "BindingRecoveryTitle" : "RecoveryTitle"];
-            RecoveryNotice.Message = _model.Text[onlyBindings ? "BindingRecoveryMessage" : "RecoveryMessage"];
+            RecoveryNotice.Message = unreadable.Length == 0 ? _model.Text[onlyBindings ? "BindingRecoveryMessage" : "RecoveryMessage"]
+                : string.Format(_model.Text["RecoveryJournalUnreadable"], string.Join(", ", unreadable.Select(s => s.SessionId).Distinct()));
             RecoveryNotice.IsOpen = pending.Length > 0;
         }
         catch (Exception ex)
@@ -1307,7 +1310,7 @@ public sealed partial class CalibrationWorkspace : UserControl
         try
         {
             var report = await Task.Run(_recovery.Recover);
-            ReloadSession();
+            if (!report.Sessions.Any(s => s.ReasonCode == PreviewRecoveryService.UnreadableJournalReason)) ReloadSession();
             bool hasBindings = report.Sessions.Any(s => s.Kind == "binding");
             if (hasBindings) _model.RefreshPresets();
             if (report.Reason == "preview_busy") Show("RecoveryBusy", InfoBarSeverity.Warning);

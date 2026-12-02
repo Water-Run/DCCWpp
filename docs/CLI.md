@@ -242,6 +242,8 @@ Agent 可以在第一次实际预览前生成一个 UUID 并传入 `--request-id
 
 `recovery status` 列出尚未结束的曲线及 ICC 预览和待处理的本地绑定记录，`kind` 分别为 `calibration`、`profile` 和 `binding`。`recovery run` 尝试处理这些会话，也可在向导里点击恢复。处理 `binding` 记录只更新本机状态。`bindings restore` 和登录任务也会先处理这些记录，再按已启用的绑定恢复显示。命令返回完整报告，调用方可用 `reason` 判断是否为忙碌 `preview_busy`、仍需恢复 `recovery_required`、处理完毕 `recovery_finished` 或无待处理会话 `no_recovery_needed`。`recovery_finished` 表示检查结束，各条目的 `status` 和 `reasonCode` 记录结果。仍在运行的预览由原工作进程处理。
 
+预览状态文件无法读取或校验时，`recovery status` 保留该会话 ID，并报告 `status: unreadable`、`reasonCode: preview_journal_unreadable` 和 `needsRecovery: true`。其他可读会话仍会列出。只要存在无法确认的状态，新的预览、显式恢复和自动恢复都会暂停。仅有启动请求而尚未发布状态的目录仍可正常启动工作进程。损坏的状态文件会保留原样。
+
 中断时只留下 `prepared` 日志的预览尚未开始写入。恢复会结案为 `reverted`，原因是 `preview_not_applied`，并将 `curveReadbackVerified` 或 `associationVerified` 保持为 `false`。这一步只写入会话结果，显示器断开或处于远程桌面也可以完成。若最后的日志已记录 `applying`，则继续按可能发生过写入的事务检查和恢复。
 
 批量恢复和单会话恢复会持有被处理会话的工作锁，包括补写已确认的绑定。`observe` 可以等待正在进行的回退或补写结果。已有工作进程持有该会话时，恢复保留日志和当前显示状态并报告 `preview_busy`。对正在回退的 ICC 会话执行确认或取消时，命令等待该次回退的结果。

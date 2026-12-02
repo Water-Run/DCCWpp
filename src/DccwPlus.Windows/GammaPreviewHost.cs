@@ -40,7 +40,11 @@ public static class GammaPreviewHost
             gate = DisplayMutationLock.Acquire();
             var backend = backendFactory?.Invoke() ?? new WindowsGammaCalibrationBackend(root);
             transaction = new(backend, store, isOwnerAlive: OwnerAlive);
-            if (recovering) return transaction.Recover(store.Load(id)).NeedsRecovery ? 4 : 0;
+            if (recovering)
+            {
+                new PreviewRecoveryService(root).RequireReadableJournals();
+                return transaction.Recover(store.Load(id)).NeedsRecovery ? 4 : 0;
+            }
             if (request is null) throw new InvalidDataException("A calibration request is required.");
             new PreviewRecoveryService(root).RequireNoInterruptedPreview();
             if (!OwnerAlive()) throw new ProfilePreviewException("owner_exited", new LocalizationService()["PreviewOwnerExited"]);

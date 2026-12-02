@@ -35,6 +35,7 @@ public static class ProfilePreviewHost
             transaction = new(backendFactory?.Invoke() ?? new WindowsProfileAssociationBackend(), store, clock, OwnerAlive);
             if (request.Recover)
             {
+                new PreviewRecoveryService(root).RequireReadableJournals();
                 var recovered = transaction.Recover(store.Load(id));
                 return recovered.NeedsRecovery ? 4 : 0;
             }

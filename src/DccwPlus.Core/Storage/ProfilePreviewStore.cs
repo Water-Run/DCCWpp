@@ -33,14 +33,13 @@ public sealed class ProfilePreviewStore(string root) : IProfilePreviewJournal
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    public IReadOnlyList<ProfilePreviewSession> Incomplete()
+    public IReadOnlyList<ProfilePreviewSession> Incomplete() =>
+        PreviewJournalDirectory.Read(_root, Find).Where(session => session.NeedsRecovery).ToArray();
+
+    public PreviewJournalInspection<ProfilePreviewSession> Inspect()
     {
-        if (!Directory.Exists(_root)) return [];
-        return Directory.EnumerateDirectories(_root).Select(Path.GetFileName)
-            .Where(name => Guid.TryParseExact(name, "N", out _))
-            .Select(name => Guid.ParseExact(name!, "N"))
-            .Where(id => File.Exists(Path.Combine(DirectoryFor(id), "state.json")))
-            .Select(Load).Where(s => s.NeedsRecovery).ToArray();
+        var unreadable = new List<Guid>();
+        return new(PreviewJournalDirectory.Read(_root, Find, unreadable), unreadable);
     }
     public void Request(Guid id, string action)
     {
@@ -57,7 +56,10 @@ public sealed class ProfilePreviewStore(string root) : IProfilePreviewJournal
     public bool Requested(Guid id, string action) => File.Exists(Path.Combine(DirectoryFor(id), action + ".request"));
     public static T Read<T>(string path)
     {
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.Device)) != 0)
+            throw new InvalidDataException("A preview document must be a regular file.");
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (!file.CanSeek) throw new InvalidDataException("A preview document must be a seekable file.");
         if (file.Length > 256 * 1024) throw new InvalidDataException("Preview document is too large.");
         var bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
@@ -76,7 +78,7 @@ public sealed class ProfilePreviewStore(string root) : IProfilePreviewJournal
             || (s.Original.ActiveTopologySha256 is { } activeTopology && !ProfilePreviewPolicy.IsHash(activeTopology))
             || (s.Original.ProfileDeviceSha256 is { } profileDevice && !ProfilePreviewPolicy.IsHash(profileDevice))
             || s.Original.PersistenceKey is not null && !MonitorIdentity.IsPersistenceKey(s.Original.PersistenceKey)
-            || s.Original.Profiles is null || s.Original.Profiles.Count > 256
+            || s.Original.Profiles is null || s.Original.Profiles.Count > 256 || s.Original.Profiles.Any(profile => profile is null)
             || !ProfilePreviewPolicy.HasRecordedAssociation(s.Original, s.CandidateProfile, s.CandidateSha256))
             throw new InvalidDataException("The journal does not contain a recoverable original association.");
     }
