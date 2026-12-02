@@ -67,7 +67,23 @@ try {
         $report.presetRoundTrip = $true
 
         $report.step = 'wizard_handoff'
-        $handoff = Test-DccwWizardHandoff -InstalledPackage $installed -Executable $alias -PresetId $preset.id -RequireNonElevated
+        $started = Get-Date
+        try {
+            $handoff = Test-DccwWizardHandoff -InstalledPackage $installed -Executable $alias -PresetId $preset.id -RequireNonElevated
+        }
+        catch {
+            $report.wizardProcesses = @(Get-Process -Name 'DccwPlus.App' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq (Join-Path $installed.InstallLocation 'DccwPlus.App.exe') -and $_.StartTime -ge $started } |
+                Select-Object Id, SessionId, MainWindowHandle, HasExited)
+            $report.wizardEvents = @(Get-WinEvent -FilterHashtable @{
+                    LogName = @('Application', 'Microsoft-Windows-AppModel-Runtime/Admin')
+                    StartTime = $started
+                    Level = @(1, 2, 3)
+                } -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'DccwPlus\.App|DCCWPlus\.Development' } |
+                Select-Object -First 10 Id, ProviderName, Message)
+            throw
+        }
         $report.wizardPreflight = 'wizard_ready'
         foreach ($field in 'wizardHandoff', 'wizardDisplayRequested', 'winUiNativeArchitecture', 'calibrationSessionCount') {
             $report[$field] = $handoff[$field]
@@ -88,5 +104,5 @@ catch {
     throw
 }
 finally {
-    $report | ConvertTo-Json | Set-Content -LiteralPath $ReportPath -Encoding utf8
+    $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $ReportPath -Encoding utf8
 }
