@@ -93,6 +93,8 @@ dccwpp bindings restore --dry-run --json
 
 `presets create` 可用 `--gamma`、`--red-gain`、`--green-gain`、`--blue-gain`、`--author` 和 `--description` 创建草稿。数值使用英文小数点。重复导入同一文档会返回已有的本地预设，包括本地改名后的条目。旧版库中的精确副本也可复用。需要独立条目时加 `--copy`。已有命令返回的预设字段保持原样。
 
+预设导入和验证接受 UTF-8、带 BOM 的 UTF-8，以及 Windows PowerShell 常用的带 BOM UTF-16 LE。重复文档的本机 ID 由预设内容决定。文件原始大小上限仍为 1 MiB，目录及设备路径不能作为预设。导出使用 UTF-8；若目标目录直接位于预设库内，或通过目录链接指向库内，返回 `preset_library_path`。
+
 `presets rename` 保留 ID 和校准值。删除前可用 `presets bindings` 查询引用。即使已停用自动恢复，有绑定的预设也会返回 `preset_in_use`。用 `bindings remove` 解除引用后可以删除。解除绑定只停止管理本机恢复记录，已选用的 ICC 和当前显示状态继续保留。
 
 `calibration diagnose` 只读取指定显示器和 Windows 校准加载器状态。输出包含 `windowsCalibrationLoaderEnabled`、`driverSupportsVcgt`、`logicalRampReadable`、`profileMhc2Present` 和 `reasonCode`。无法查询或不适用时对应字段为 `null`。能读取逻辑曲线表是实机验收的前置证据，实际写入及登录后加载需要分别验证。[Windows 校准加载器](https://learn.microsoft.com/en-us/windows/win32/wcs/display-calibration-mhc#enhanced-windows-display-calibration-loader)

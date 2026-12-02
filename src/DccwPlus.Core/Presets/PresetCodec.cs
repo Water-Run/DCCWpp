@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,6 +8,7 @@ public static class PresetCodec
 {
     public const int MaxBytes = 1024 * 1024;
     public const int MaxNameLength = 100;
+    private static readonly UnicodeEncoding Utf16LittleEndian = new(false, false, true);
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -21,12 +23,20 @@ public static class PresetCodec
         if (data.Length > MaxBytes) throw new InvalidDataException("Preset exceeds 1 MiB.");
         try
         {
-            var preset = JsonSerializer.Deserialize<CalibrationPreset>(data, JsonOptions)
-                ?? throw new InvalidDataException("Preset is empty.");
+            CalibrationPreset? preset;
+            if (data.StartsWith<byte>([0xff, 0xfe]))
+                preset = JsonSerializer.Deserialize<CalibrationPreset>(Utf16LittleEndian.GetString(data[2..]), JsonOptions);
+            else
+            {
+                if (data.StartsWith("\uFEFF"u8)) data = data[3..];
+                preset = JsonSerializer.Deserialize<CalibrationPreset>(data, JsonOptions);
+            }
+            if (preset is null) throw new InvalidDataException("Preset is empty.");
             Validate(preset);
             return preset;
         }
-        catch (JsonException ex) { throw new InvalidDataException("Invalid preset JSON.", ex); }
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        { throw new InvalidDataException("Invalid preset JSON.", ex); }
     }
 
     public static void Validate(CalibrationPreset preset)
@@ -60,7 +70,10 @@ public static class PresetCodec
 
     public static byte[] ReadBounded(string path)
     {
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.Device)) != 0)
+            throw new InvalidDataException("A preset must be a regular file.");
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (!file.CanSeek) throw new InvalidDataException("A preset must be a seekable file.");
         if (file.Length > MaxBytes) throw new InvalidDataException("Preset exceeds 1 MiB.");
         using var buffer = new MemoryStream();
         var block = new byte[8192];

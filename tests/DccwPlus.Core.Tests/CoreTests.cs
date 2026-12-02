@@ -131,6 +131,40 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(target, store.Get(target.Id));
     }
     [Fact]
+    public void ExportCannotReplaceAManagedPresetThroughAnAliasedAncestor()
+    {
+        string libraryRoot = Path.Combine(_root, "data");
+        var store = new PresetStore(libraryRoot);
+        var source = CalibrationPreset.Create("Source");
+        var target = CalibrationPreset.Create("Keep");
+        store.Add(source);
+        store.Add(target);
+        string dataAlias = Path.Combine(_root, "data-alias");
+        Directory.CreateSymbolicLink(dataAlias, libraryRoot);
+        string libraryAlias = Path.Combine(_root, "library-alias");
+        Directory.CreateSymbolicLink(libraryAlias, Path.Combine(dataAlias, "presets"));
+
+        var error = Assert.Throws<PresetOperationException>(() =>
+            store.Export(source.Id, Path.Combine(libraryAlias, $"{target.Id:D}.dccw.json"), overwrite: true));
+
+        Assert.Equal("preset_library_path", error.Code);
+        Assert.Equal(target, store.Get(target.Id));
+    }
+    [Fact]
+    public void ExportThroughALinkToAnExternalDirectoryCanCreateAFolder()
+    {
+        var store = new PresetStore(_root);
+        var preset = CalibrationPreset.Create("Outside");
+        store.Add(preset);
+        string external = Directory.CreateDirectory(Path.Combine(_root, "shared")).FullName;
+        string alias = Path.Combine(_root, "shared-alias");
+        Directory.CreateSymbolicLink(alias, external);
+
+        store.Export(preset.Id, Path.Combine(alias, "new folder", "preset.json"));
+
+        Assert.Equal(preset, PresetCodec.Decode(File.ReadAllBytes(Path.Combine(external, "new folder", "preset.json"))));
+    }
+    [Fact]
     public void ExportDoesNotOverwriteExistingFile()
     {
         var store = new PresetStore(_root); var preset = CalibrationPreset.Create("Draft"); store.Add(preset);
@@ -151,6 +185,36 @@ public sealed class CoreTests : IDisposable
         string document = Encoding.UTF8.GetString(PresetCodec.Encode(CalibrationPreset.Create("Draft")));
         Assert.Contains(from, document);
         Assert.Throws<InvalidDataException>(() => PresetCodec.Decode(Encoding.UTF8.GetBytes(document.Replace(from, to))));
+    }
+    [Fact]
+    public void WindowsTextEncodingsReuseTheSameImportedPreset()
+    {
+        Directory.CreateDirectory(_root);
+        var original = CalibrationPreset.Create("夜間", new() { Gamma = 2.35 }) with { Author = "調整者" };
+        string document = Encoding.UTF8.GetString(PresetCodec.Encode(original));
+        string path = Path.Combine(_root, "選択 preset.json");
+        var store = new PresetStore(_root);
+        File.WriteAllText(path, document, new UTF8Encoding(false));
+        var imported = store.Import(path);
+
+        foreach (var encoding in new Encoding[] { new UTF8Encoding(true), Encoding.Unicode })
+        {
+            File.WriteAllText(path, document, encoding);
+            var duplicate = store.Import(path);
+            Assert.True(duplicate.AlreadyPresent);
+            Assert.Equal(imported.Preset, duplicate.Preset);
+        }
+
+        Assert.Equal(original.Name, imported.Preset.Name);
+        Assert.Equal(original.Author, imported.Preset.Author);
+        Assert.Single(store.List().Presets);
+    }
+    [Fact]
+    public void PresetInputRejectsADirectoryAndMalformedUtf16()
+    {
+        Directory.CreateDirectory(_root);
+        Assert.Throws<InvalidDataException>(() => PresetCodec.ReadBounded(_root));
+        Assert.Throws<InvalidDataException>(() => PresetCodec.Decode([0xff, 0xfe, 0x7b]));
     }
     [Fact] public void OversizedInputIsRejectedBeforeParsing() => Assert.Throws<InvalidDataException>(() => PresetCodec.Decode(new byte[PresetCodec.MaxBytes + 1]));
     [Fact]

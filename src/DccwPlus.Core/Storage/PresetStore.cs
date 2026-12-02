@@ -99,9 +99,55 @@ public sealed class PresetStore(string root)
     public void Export(Guid id, string path, bool overwrite = false)
     {
         var target = Path.GetFullPath(path);
-        if (string.Equals(Path.GetDirectoryName(target), _directory, PathComparison))
+        string name = Path.GetFileName(target);
+        if (name.Length == 0) throw new IOException("A preset export requires a destination file.");
+        string parent = Path.GetDirectoryName(target)!;
+        RequireOutsideLibrary(_directory, parent);
+
+        // Check the resolved parent so a junction or a symlink in an ancestor cannot redirect an export into the library.
+        string library = ResolveDirectoryPath(_directory);
+        string destination = ResolveDirectoryPath(parent);
+        RequireOutsideLibrary(library, destination);
+        AtomicFile.Write(Path.Combine(destination, name), PresetCodec.Encode(Get(id)), overwrite);
+    }
+
+    private static void RequireOutsideLibrary(string library, string directory)
+    {
+        string relative = Path.GetRelativePath(library, directory);
+        if (relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !Path.IsPathRooted(relative))
             throw new PresetOperationException("preset_library_path", "Choose a destination outside the managed preset library.");
-        AtomicFile.Write(target, PresetCodec.Encode(Get(id)), overwrite);
+    }
+
+    private static string ResolveDirectoryPath(string path) =>
+        ResolveDirectoryPath(path, new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
+
+    private static string ResolveDirectoryPath(string path, HashSet<string> resolving)
+    {
+        var tail = new Stack<string>();
+        var directory = new DirectoryInfo(path);
+        while (directory.Parent is { } parent)
+        {
+            tail.Push(directory.Name);
+            directory = parent;
+        }
+
+        while (tail.TryPop(out string? name))
+        {
+            directory = new DirectoryInfo(Path.Combine(directory.FullName, name));
+            if (directory.LinkTarget is null) continue;
+
+            string alias = directory.FullName;
+            if (!resolving.Add(alias)) throw new IOException("A preset export encountered a directory link cycle.");
+            try
+            {
+                var target = directory.ResolveLinkTarget(returnFinalTarget: false)
+                    ?? throw new IOException("A preset export directory link changed during resolution.");
+                directory = new DirectoryInfo(ResolveDirectoryPath(target.FullName, resolving));
+            }
+            finally { resolving.Remove(alias); }
+        }
+        return directory.FullName;
     }
 
     private T Mutate<T>(Func<T> action)
@@ -127,7 +173,4 @@ public sealed class PresetStore(string root)
         digest[8] = (byte)((digest[8] & 0x3F) | 0x80);
         return new Guid(digest.AsSpan(0, 16), bigEndian: true);
     }
-
-    private static StringComparison PathComparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 }
