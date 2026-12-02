@@ -192,6 +192,45 @@ public sealed class BindingRestoreTests
     }
 
     [Theory]
+    [InlineData("applying", "profile_selection_changed", 0)]
+    [InlineData("confirmed", "profile_selection_changed", 3)]
+    [InlineData("confirmed", "profile_file_changed", 3)]
+    public void ExternalSystemDefaultChangePreventsBindingRestore(string changedAtStatus, string reason, int expectedWrites)
+    {
+        bool changed = false;
+        var test = new Fixture(_ => () =>
+        {
+            if (changed) throw new ProfilePreviewException(reason, "The system default ICC changed.");
+        });
+        var original = test.Backend.State.Ramp;
+        test.Journal.BeforeSave = session => changed |= session.Status == changedAtStatus;
+
+        var outcome = test.Restorer.Restore(test.Binding, dryRun: false);
+
+        Assert.True(changed);
+        Assert.Equal("skipped", outcome.Status);
+        Assert.Equal(reason, outcome.ReasonCode);
+        Assert.Equal(expectedWrites, test.Backend.Writes);
+        Assert.DoesNotContain(test.Journal.Sessions, session => session.Status == "confirmed");
+        Assert.Equal("reverted", test.Journal.Sessions[^1].Status);
+        Assert.True(test.Backend.State.Ramp.Matches(original));
+        Assert.Equal(test.Binding.ProfileName, test.Backend.State.ProfileName);
+    }
+
+    [Fact]
+    public void BindingDryRunRequiresReadableSystemDefaultEvidenceWithoutWriting()
+    {
+        var test = new Fixture(_ => throw new ProfilePreviewException("profile_state_unavailable", "The system default was unavailable."));
+
+        var outcome = test.Restorer.Restore(test.Binding, dryRun: true);
+
+        Assert.Equal("failed", outcome.Status);
+        Assert.Equal("profile_state_unavailable", outcome.ReasonCode);
+        Assert.Equal(0, test.Backend.Writes);
+        Assert.Empty(test.Journal.Sessions);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void UnreadableIccIsReportedSeparatelyFromUnavailablePresetData(bool dryRun)
@@ -244,7 +283,7 @@ public sealed class BindingRestoreTests
         public Func<string>? ReadHash { get; set; }
         public Func<CalibrationPreset>? ReadPreset { get; set; }
 
-        public Fixture()
+        public Fixture(Func<GammaDeviceState, Action>? captureSystemDefaultGuard = null)
         {
             string key = "path:" + new string('C', 64);
             string name = "DCCWPlus-" + Guid.NewGuid().ToString("N") + ".icc";
@@ -263,7 +302,8 @@ public sealed class BindingRestoreTests
                 SourceId: 1, PersistenceKey: key, PersistenceKind: "device-path")];
             Backend = new(new(id, device, target, new string('D', 64), true, false,
                 original, name, "current-user", SourceId: 1, PersistenceKey: key, SelectedProfileScope: "current-user"));
-            Restorer = new(Displays, Backend, Journal, _ => ReadHash?.Invoke() ?? ProfileHash, _ => ReadPreset?.Invoke() ?? preset);
+            Restorer = new(Displays, Backend, Journal, _ => ReadHash?.Invoke() ?? ProfileHash, _ => ReadPreset?.Invoke() ?? preset,
+                captureSystemDefaultGuard);
         }
     }
 

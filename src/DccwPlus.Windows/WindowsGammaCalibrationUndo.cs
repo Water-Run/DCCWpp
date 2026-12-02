@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DccwPlus.Core.Calibration;
 using DccwPlus.Core.Localization;
 using DccwPlus.Core.Storage;
@@ -31,7 +32,8 @@ public sealed partial class WindowsGammaCalibrationBackend
 
     internal GammaDeviceState CheckUndoStart(GammaCalibrationSession saved) => CheckUndo(saved, saved.Candidate).Current;
 
-    private (GammaDeviceState Current, IccAssociationBackup Backup) CheckUndo(GammaCalibrationSession saved, GammaRamp expectedRamp)
+    private (GammaDeviceState Current, IccAssociationBackup Backup, IccSystemDefaultSnapshot SystemDefault) CheckUndo(
+        GammaCalibrationSession saved, GammaRamp expectedRamp)
     {
         CalibrationUndoPolicy.VerifySource(saved);
         WindowsDisplaySession.RequireLocal();
@@ -45,10 +47,10 @@ public sealed partial class WindowsGammaCalibrationBackend
         VerifyProfileHash(backup.CandidateName, backup.CandidateHash);
         VerifyProfileHash(backup.EffectiveDefault, backup.EffectiveDefaultHash);
         VerifyProfileHash(backup.UserDefault, backup.UserDefaultHash);
-        if (!PreviousSystemDefaultMatches(backup, backup.EffectiveDefault,
-            () => ReadDefault(Adapter(backup.TargetKey), backup.SourceId, SystemWide)))
+        var systemDefault = ReadSystemDefault(current);
+        if (!PreviousSystemDefaultMatches(backup, backup.EffectiveDefault, () => systemDefault.ProfileName))
             throw new ProfilePreviewException("undo_previous_profile_changed", "The previous system profile is no longer selected.");
-        return (current, backup);
+        return (current, backup, systemDefault);
     }
 
     internal static (DisplayInfo Display, IccAssociationBackup Backup) ResolveUndoAssociation(GammaDeviceState saved,
@@ -76,11 +78,14 @@ public sealed partial class WindowsGammaCalibrationBackend
         var saved = _store.Load(calibrationId);
         if (!undo.Candidate.Matches(saved.Original.Ramp))
             throw new InvalidDataException("The undo curve does not match the saved calibration.");
-        var (current, backup) = CheckUndo(saved, undo.Candidate);
+        var (current, backup, systemDefault) = CheckUndo(saved, undo.Candidate);
         if (!GammaCalibrationTransaction.SameTarget(undo.Original, current)
             || !GammaCalibrationTransaction.SameProfile(undo.Original, current))
             throw new ProfilePreviewException("display_state_changed", "The display changed during the undo preview.");
-        RestoreSavedAssociation(undo.Original, backup, current, saved.Original.ProfileName, undo.Id, authorize: authorize);
+        AtomicFile.Write(UndoSystemDefaultPath(undo.Id), JsonSerializer.SerializeToUtf8Bytes(systemDefault, ProfilePreviewStore.Json),
+            overwrite: false);
+        RestoreSavedAssociation(undo.Original, backup, current, saved.Original.ProfileName, undo.Id, authorize: authorize,
+            systemDefault: systemDefault);
 
         var selection = new GammaProfileSelection(saved.Original.ProfileName, saved.Original.ProfileScope, ScopeName(backup.Scope));
         var restored = Read(undo.Original.DisplayId, backup.DeviceKey);
@@ -88,6 +93,21 @@ public sealed partial class WindowsGammaCalibrationBackend
             throw new ProfilePreviewException("undo_profile_not_verified", "Windows did not report the previous profile and scope.");
         WriteCurveAfterAssociation(undo, restored, "undo_curve_changed", authorize);
         return selection;
+    }
+
+    private string UndoSystemDefaultPath(Guid id) => Path.Combine(_store.DirectoryFor(id), "undo-system-default.json");
+
+    private void VerifyCommittedUndo(GammaCalibrationSession session, Guid calibrationId)
+    {
+        var previous = ReadAssociationBackup(_store.Load(calibrationId));
+        var systemDefault = ProfilePreviewStore.Read<IccSystemDefaultSnapshot>(UndoSystemDefaultPath(session.Id));
+        ValidateSystemDefault(systemDefault);
+        var adapter = Adapter(session.Original.TargetKey);
+        uint source = session.Original.SourceId!.Value;
+        VerifySystemDefault(systemDefault, () => ReadDefault(adapter, source, SystemWide), InstalledProfileReader.ReadSha256);
+        if (!MatchesRestoredAssociation(previous, ReadScope(adapter, source), ReadDefault(adapter, source, CurrentUser)))
+            throw new ProfilePreviewException("profile_selection_changed", new LocalizationService()["ProfileChangedBeforeSave"]);
+        VerifyOriginalFingerprints(previous, InstalledProfileReader.ReadSha256);
     }
 
     private bool RestoreUndoProfile(GammaCalibrationSession undo, Guid calibrationId, GammaDeviceState expected, GammaDeviceState current,

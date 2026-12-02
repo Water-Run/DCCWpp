@@ -90,8 +90,10 @@ public sealed class GammaWorkerTests : IDisposable
         Assert.Equal(0, workerExit);
     }
 
-    [Fact]
-    public async Task FailedIccRecheckLeavesNoConfirmationOrPendingBinding()
+    [Theory]
+    [InlineData("profile_file_changed")]
+    [InlineData("profile_selection_changed")]
+    public async Task FailedIccRecheckLeavesNoConfirmationOrPendingBinding(string reason)
     {
         var backend = new SimulatedGammaBackend { AtCommit = _ => { } };
         var store = new GammaCalibrationStore(_root);
@@ -102,19 +104,21 @@ public sealed class GammaWorkerTests : IDisposable
         backend.BeforeConfirmation = () =>
         {
             statusDuringReadback = store.Load(id).Status;
-            throw new ProfilePreviewException("profile_file_changed", "The candidate ICC changed before confirmation.");
+            var system = new IccSystemDefaultSnapshot("before.icc", new string('A', 64));
+            WindowsGammaCalibrationBackend.VerifySystemDefault(system,
+                () => reason == "profile_selection_changed" ? "after.icc" : "before.icc", _ => new string('B', 64));
         };
         var worker = Task.Run(() => GammaPreviewHost.Run(_root, id, () => backend));
         var preview = await WaitForPreviewAsync(store, id, worker);
         var client = new GammaPreviewClient(_root, "unused");
         try { await client.CommandAsync(id, "confirm"); }
-        catch (ProfilePreviewException ex) { Assert.Equal("profile_file_changed", ex.Code); }
+        catch (ProfilePreviewException ex) { Assert.Equal(reason, ex.Code); }
         Assert.Equal(0, await worker.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var final = client.Status(id);
         Assert.Equal("committing", statusDuringReadback);
         Assert.Equal("reverted", final.Status);
-        Assert.Equal("profile_file_changed", final.ReasonCode);
+        Assert.Equal(reason, final.ReasonCode);
         Assert.Null(final.BindingStatus);
         Assert.False(final.NeedsBindingCompletion);
         Assert.Equal(2, backend.AssociationWrites);

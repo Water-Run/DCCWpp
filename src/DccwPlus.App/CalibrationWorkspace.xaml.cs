@@ -417,6 +417,7 @@ public sealed partial class CalibrationWorkspace : UserControl
         "remote_session_blocked" => "RemoteCalibrationBlocked",
         "profile_state_unavailable" => "ProfileStateUnavailable",
         "profile_device_unavailable" => "ProfileDeviceUnavailable",
+        "profile_file_unavailable" => "IccFileUnavailable",
         "undo_profile_changed" => "UndoProfileChanged",
         "undo_curve_changed" => "UndoCurveChanged",
         _ => "UndoUnavailable"

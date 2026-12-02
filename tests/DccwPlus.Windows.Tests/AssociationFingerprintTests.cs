@@ -249,7 +249,7 @@ public sealed class AssociationFingerprintTests
         var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc",
             SystemDefault: new(previous, previous is null ? null : ProfileHash));
         var error = Assert.Throws<ProfilePreviewException>(() =>
-            VerifySaveSystemDefault(backup, () => current, _ => OtherHash));
+            VerifySystemDefault(backup.SystemDefault, () => current, _ => OtherHash));
         Assert.Equal(reason, error.Code);
     }
 
@@ -257,12 +257,26 @@ public sealed class AssociationFingerprintTests
     public void SaveVerificationAcceptsTheRecordedNameAndFileOrLegacyEvidence()
     {
         var backup = new IccAssociationBackup(1, "user.icc", 1, "test-target", "candidate.icc", "test-device", "user.icc");
-        VerifySaveSystemDefault(backup, () => throw new InvalidOperationException("No system default was recorded."),
+        VerifySystemDefault(backup.SystemDefault, () => throw new InvalidOperationException("No system default was recorded."),
             _ => throw new InvalidOperationException("No system file was recorded."));
-        VerifySaveSystemDefault(backup with { SystemDefault = new("system.icc", ProfileHash) },
-            () => "SYSTEM.ICC", _ => ProfileHash.ToLowerInvariant());
-        VerifySaveSystemDefault(backup with { SystemDefault = new(null, null) }, () => null,
+        VerifySystemDefault(new("system.icc", ProfileHash), () => "SYSTEM.ICC", _ => ProfileHash.ToLowerInvariant());
+        VerifySystemDefault(new(null, null), () => null,
             _ => throw new InvalidOperationException("An absent association has no file."));
+    }
+
+    [Fact]
+    public void SystemDefaultSnapshotUsesThePresentAssociationEvenWhenSaveRecordedADifferentDefault()
+    {
+        var savedDefault = new IccSystemDefaultSnapshot("old-system.icc", ProfileHash);
+        string currentName = "system.icc";
+        var snapshot = ReadSystemDefault(() => currentName, _ => OtherHash);
+
+        Assert.NotEqual(savedDefault, snapshot);
+        Assert.Equal(new(currentName, OtherHash), snapshot);
+        VerifySystemDefault(snapshot, () => currentName, _ => OtherHash);
+        var unreadable = Assert.Throws<ProfilePreviewException>(() =>
+            ReadSystemDefault(() => currentName, _ => throw new FileNotFoundException()));
+        Assert.Equal("profile_file_unavailable", unreadable.Code);
     }
 
     [Theory]

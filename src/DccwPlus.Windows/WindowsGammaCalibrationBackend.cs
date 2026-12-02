@@ -198,7 +198,7 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         authorize();
         VerifyProfileFingerprint(candidate, backup.CandidateHash, InstalledProfileReader.ReadSha256);
         VerifyOriginalFingerprints(backup, InstalledProfileReader.ReadSha256);
-        VerifySaveSystemDefault(backup, () => ReadDefault(adapter, source, SystemWide), InstalledProfileReader.ReadSha256);
+        VerifySystemDefault(backup.SystemDefault, () => ReadDefault(adapter, source, SystemWide), InstalledProfileReader.ReadSha256);
         var beforeAssociation = Read(device.Id, backup.DeviceKey);
         int beforeScope = ReadScope(adapter, source);
         if (!GammaCalibrationTransaction.SameTarget(session.Original, beforeAssociation)
@@ -229,17 +229,12 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         {
             var saved = ReadAssociationBackup(session);
             VerifyProfileFingerprint(saved.CandidateName, saved.CandidateHash, InstalledProfileReader.ReadSha256);
-            VerifySaveSystemDefault(saved, () => ReadDefault(Adapter(saved.TargetKey), saved.SourceId, SystemWide),
+            VerifySystemDefault(saved.SystemDefault, () => ReadDefault(Adapter(saved.TargetKey), saved.SourceId, SystemWide),
                 InstalledProfileReader.ReadSha256);
             return;
         }
 
-        var previous = ReadAssociationBackup(_store.Load(calibrationId));
-        var adapter = Adapter(session.Original.TargetKey);
-        uint source = session.Original.SourceId!.Value;
-        if (!MatchesRestoredAssociation(previous, ReadScope(adapter, source), ReadDefault(adapter, source, CurrentUser)))
-            throw new ProfilePreviewException("profile_selection_changed", new LocalizationService()["ProfileChangedBeforeSave"]);
-        VerifyOriginalFingerprints(previous, InstalledProfileReader.ReadSha256);
+        VerifyCommittedUndo(session, calibrationId);
     }
 
     private void WriteCurveAfterAssociation(GammaCalibrationSession session, GammaDeviceState state, string conflictCode,
@@ -348,7 +343,8 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
     }
 
     private bool RestoreSavedAssociation(GammaDeviceState original, IccAssociationBackup backup, GammaDeviceState current,
-        string? originalProfile, Guid? undoSession = null, Action? beforeSelectionRestore = null, AuthorizeCalibrationCommit? authorize = null)
+        string? originalProfile, Guid? undoSession = null, Action? beforeSelectionRestore = null, AuthorizeCalibrationCommit? authorize = null,
+        IccSystemDefaultSnapshot? systemDefault = null)
     {
         VerifyAssociationTarget(original, backup, current, new WindowsDisplayService().Enumerate());
         var adapter = Adapter(backup.TargetKey);
@@ -377,6 +373,7 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         if (changesAssociation)
         {
             beforeSelectionRestore?.Invoke();
+            VerifySystemDefault(systemDefault, () => ReadDefault(adapter, backup.SourceId, SystemWide), InstalledProfileReader.ReadSha256);
             VerifyAssociationWriteState(current, Read(current.DisplayId, backup.DeviceKey), currentScope, ReadScope(adapter, backup.SourceId),
                 currentUser, ReadDefault(adapter, backup.SourceId, CurrentUser));
             if (!PreviousSystemDefaultMatches(backup, originalProfile, () => ReadDefault(adapter, backup.SourceId, SystemWide)))
@@ -426,9 +423,27 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         (backup.Scope == CurrentUser && backup.UserDefault is not null)
         || ProfilePreviewPolicy.EqualName(originalProfile, readSystemDefault());
 
-    internal static void VerifySaveSystemDefault(IccAssociationBackup backup, Func<string?> readDefault, Func<string, string> readHash)
+    private static IccSystemDefaultSnapshot ReadSystemDefault(GammaDeviceState state) =>
+        ReadSystemDefault(() => ReadSystemDefaultName(state), InstalledProfileReader.ReadSha256);
+
+    internal static Action CaptureSystemDefaultGuard(GammaDeviceState state)
     {
-        if (backup.SystemDefault is not { } original) return;
+        var snapshot = ReadSystemDefault(state);
+        return () => VerifySystemDefault(snapshot, () => ReadSystemDefaultName(state), InstalledProfileReader.ReadSha256);
+    }
+
+    private static string? ReadSystemDefaultName(GammaDeviceState state) =>
+        ReadDefault(Adapter(state.TargetKey), state.SourceId!.Value, SystemWide);
+
+    internal static IccSystemDefaultSnapshot ReadSystemDefault(Func<string?> readDefault, Func<string, string> readHash)
+    {
+        string? name = readDefault();
+        return new(name, name is null ? null : ReadProfileFingerprint(name, readHash));
+    }
+
+    internal static void VerifySystemDefault(IccSystemDefaultSnapshot? original, Func<string?> readDefault, Func<string, string> readHash)
+    {
+        if (original is null) return;
         if (!ProfilePreviewPolicy.EqualName(original.ProfileName, readDefault()))
             throw new ProfilePreviewException("profile_selection_changed", new LocalizationService()["ProfileChangedBeforeSave"]);
         if (original.ProfileName is { } name)
@@ -450,15 +465,19 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
         if (profileName is null || !ProfilePreviewPolicy.IsHash(hash))
             throw new InvalidDataException("Invalid ICC association recovery record.");
 
-        string actual;
-        try { actual = readHash(profileName); }
+        string actual = ReadProfileFingerprint(profileName, readHash);
+        if (!string.Equals(hash, actual, StringComparison.OrdinalIgnoreCase))
+            throw new ProfilePreviewException("profile_file_changed", new LocalizationService()["IccFileChanged"]);
+        return actual;
+    }
+
+    private static string ReadProfileFingerprint(string profileName, Func<string, string> readHash)
+    {
+        try { return readHash(profileName); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             throw new ProfilePreviewException("profile_file_unavailable", new LocalizationService()["IccFileUnavailable"]);
         }
-        if (!string.Equals(hash, actual, StringComparison.OrdinalIgnoreCase))
-            throw new ProfilePreviewException("profile_file_changed", new LocalizationService()["IccFileChanged"]);
-        return actual;
     }
 
     internal IccAssociationBackup ReadAssociationBackup(GammaCalibrationSession session)
@@ -473,14 +492,15 @@ public sealed partial class WindowsGammaCalibrationBackend(string root) : IGamma
                 && !string.Equals(WindowsDisplayService.HashProfileDeviceKey(backup.DeviceKey), device, StringComparison.OrdinalIgnoreCase))
             || backup.DeviceKey?.StartsWith(@"\Registry\Machine\System\", StringComparison.OrdinalIgnoreCase) != true)
             throw new InvalidDataException("Invalid ICC association recovery record.");
-        if (backup.SystemDefault is { } systemDefault)
-        {
-            if (systemDefault.ProfileName is { } name)
-                IccProfileInspector.ValidateFileName(name);
-            if (systemDefault.ProfileName is null ? systemDefault.ProfileSha256 is not null : !ProfilePreviewPolicy.IsHash(systemDefault.ProfileSha256))
-                throw new InvalidDataException("Invalid system-wide ICC association recovery record.");
-        }
+        if (backup.SystemDefault is { } systemDefault) ValidateSystemDefault(systemDefault);
         return backup;
+    }
+
+    private static void ValidateSystemDefault(IccSystemDefaultSnapshot systemDefault)
+    {
+        if (systemDefault.ProfileName is { } name) IccProfileInspector.ValidateFileName(name);
+        if (systemDefault.ProfileName is null ? systemDefault.ProfileSha256 is not null : !ProfilePreviewPolicy.IsHash(systemDefault.ProfileSha256))
+            throw new InvalidDataException("Invalid system-wide ICC association recovery record.");
     }
 
     internal static void VerifyAssociationTarget(GammaDeviceState original, IccAssociationBackup backup,

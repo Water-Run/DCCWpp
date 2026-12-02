@@ -148,7 +148,7 @@ dccwpp.exe calibration compare before.json after.json --json
 
 确认回执错误或超时后，`calibration confirm` 会核对会话日志。日志已记录 `confirmed` 时，返回该结果及当前 `bindingStatus`。需要再次检查本地记录时，使用同一会话 ID 查询或恢复。
 
-保存、撤回和逐屏恢复都在确认日志写入临时文件后、发布 `confirmed` 前核对目标、逻辑曲线、有效 ICC 及作用域，再核对预览期限与当前权限。核对还包括保存或恢复所用 ICC 的摘要。保存同时核对系统默认 ICC 的关联和摘要，即使 Windows 当前选用每用户作用域。撤回也核对每用户默认关联，即使 Windows 当前选用系统作用域。发现关联、文件或曲线变化时进入回滚。保存和撤回的 CLI 返回退出码 4，可能报告 `profile_selection_changed`、`profile_file_changed` 或 `profile_file_unavailable`。用 `calibration status` 查看是否仍需恢复。[Windows 的作用域查询](https://learn.microsoft.com/windows/win32/api/icm/nf-icm-colorprofilegetdisplayuserscope)
+保存、撤回和逐屏恢复都在确认日志写入临时文件后、发布 `confirmed` 前核对目标、逻辑曲线、有效 ICC 及作用域，再核对预览期限与当前权限。核对还包括保存或恢复所用 ICC 的摘要，以及事务当前记录的系统默认 ICC 关联和摘要。撤回也核对每用户默认关联，即使 Windows 当前选用系统作用域。发现关联、文件或曲线变化时进入回滚。保存和撤回的 CLI 返回退出码 4，可能报告 `profile_selection_changed`、`profile_file_changed` 或 `profile_file_unavailable`。用 `calibration status` 查看是否仍需恢复。[Windows 的作用域查询](https://learn.microsoft.com/windows/win32/api/icm/nf-icm-colorprofilegetdisplayuserscope)
 
 Windows 重新分配活动路径后，本地记录恢复按唯一的持久显示身份查找设备，并核对 Windows 配置设备、有效 ICC、选用作用域及文件摘要。撤回后的补写同样会核对恢复到的 ICC，再移除旧绑定。该步骤用已有确认记录中的曲线保存或清理本地数据。实际重新应用曲线由独立的显示恢复步骤执行并读回验证。登录时若遇到正在加载的显示配置或 ICC，后台最多追加两次短间隔检查。
 
@@ -163,6 +163,8 @@ Windows 重新分配活动路径后，本地记录恢复按唯一的持久显示
 DCCW++ 设置页在状态为 `DisabledByUser` 时提供直达 Windows 启动应用设置的链接。返回 DCCW++ 时可查看更新后的任务状态。[Windows 设置入口](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)
 
 `bindings restore --dry-run` 生成恢复报告。去掉 `--dry-run` 会先尝试恢复中断预览，再为已启用且符合条件的绑定写回已确认的绝对曲线。只有原目标可唯一识别、当前为独立 SDR 路径、已确认的用户 ICC 仍被选用且摘要一致、当前曲线匹配已知基线时才写入。最后一次读回若发现 ICC 或作用域变化，所选显示器报告 `skipped` 和 `profile_selection_changed`。报告通过 `reason` 和每屏 `status` 表示结果，退出码 0 表示已生成报告。Windows 登录任务使用同一路径。`startup last-restore` 返回后台最近一次报告及触发原因，尚无报告时为 `null`。
+
+手动与登录恢复均在写入逻辑曲线前读取当前系统默认 ICC，在驱动写入和发布确认前核对关联与摘要。系统默认关联或文件在该次恢复期间变化时，按原日志回滚该事务写入的曲线，保留 Windows 所报告的外部关联。
 
 新保存的绑定还记录 Windows 配置设备的摘要。若当前配置设备不同或暂不可读，恢复及预演以 `profile_device_unavailable` 跳过该屏。旧绑定可从匹配的确认会话和 ICC 关联备份读取该摘要。缺少这些记录时，旧绑定仍按既有的显示身份和 ICC 核对规则恢复。保存新的校准时，原绑定的恢复开关只有在能核对为同一配置设备时才会沿用。[Windows 配置关联作用域](https://learn.microsoft.com/en-us/windows/win32/api/icm/nf-icm-wcsgetuseperuserprofiles)
 
@@ -243,6 +245,8 @@ Windows 提供完整活动路径与桌面几何信息时，Gamma 和 ICC 预览�
 恢复中断的预览时，如果日志同时保存了持久显示身份和 Windows 配置设备摘要，可在同一显示器的新活动路径上处理。恢复要求这两项在当前桌面均能唯一匹配，继续核对独立 SDR、ICC 作用域和相关文件摘要或逻辑曲线。失败可能报告 `display_disconnected`、`display_identity_ambiguous`、`profile_device_unavailable` 或 `recovery_target_changed`。旧日志缺少设备证据时继续使用原路径。会话 ID 和日志中的原始目标保持原样。
 
 `calibration undo` 接收已确认的原校准会话 ID。先用 `--dry-run` 查看 `canPreview` 和 `reasonCode`。去掉预演选项后会启动一个新会话并临时显示之前的曲线。对新会话执行 `confirm` 才会恢复之前的 ICC、作用域和曲线。`revert`、确认时限结束或预览进程退出会触发回退。撤回会话会在 JSON 中记录 `undoOf`。撤回成功会清除仍指向被撤回配置的自动恢复绑定，已保存的预设和 ICC 文件仍可保留。
+
+撤回确认时记录本次操作的系统默认 ICC，变更关联前和发布确认前复查该值。若撤回目标是明确的每用户默认 ICC，保存后、撤回前对系统默认值的变更可继续保留。若撤回要恢复到系统默认 ICC，原来的系统默认关联仍须可验证。
 
 撤回可用 `--request-id` 指定新会话的 UUID。以相同 UUID、原校准 ID 和时限重试会返回已有会话，不会再启动预览或延长时限。`apply` 和 `calibration undo` 共用会话 ID 范围。尝试复用已被另一条校准请求占用的 UUID 会返回 `request_id_conflict`。预演不占用 UUID。
 

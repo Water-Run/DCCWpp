@@ -63,7 +63,7 @@ public sealed class CalibrationBindingService(string root)
         var bindings = _store.List().Where(b => b.RestoreEnabled).ToArray();
         if (bindings.Length == 0) return Report("no_bindings_enabled", recoveries: recoveries);
         var restorer = new CalibrationBindingRestorer(new WindowsDisplayService(), backend, gammaStore,
-            InstalledProfileReader.ReadSha256, new PresetStore(root).Get);
+            InstalledProfileReader.ReadSha256, new PresetStore(root).Get, WindowsGammaCalibrationBackend.CaptureSystemDefaultGuard);
         var results = new List<BindingRestoreResult>(bindings.Length);
         foreach (var binding in bindings)
         {

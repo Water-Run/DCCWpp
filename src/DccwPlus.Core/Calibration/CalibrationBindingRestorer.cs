@@ -7,7 +7,8 @@ namespace DccwPlus.Core.Calibration;
 public sealed record BindingRestoreResult(string PersistenceKey, string? DisplayId, string Status, string ReasonCode);
 
 public sealed class CalibrationBindingRestorer(IDisplayService displays, IGammaCalibrationBackend backend,
-    IGammaCalibrationJournal journal, Func<string, string> hashInstalledProfile, Func<Guid, CalibrationPreset> readPreset)
+    IGammaCalibrationJournal journal, Func<string, string> hashInstalledProfile, Func<Guid, CalibrationPreset> readPreset,
+    Func<GammaDeviceState, Action>? captureSystemDefaultGuard = null)
 {
     public BindingRestoreResult Restore(CalibrationBinding binding, bool dryRun, Func<string?>? getCancellationReason = null)
     {
@@ -41,6 +42,7 @@ public sealed class CalibrationBindingRestorer(IDisplayService displays, IGammaC
             if (!state.Ramp.Matches(GammaRamp.Identity(), 257) && binding.OriginalRamp?.Matches(state.Ramp, 257) != true)
                 return Result("skipped", "external_curve_change");
             var preset = readPreset(binding.PresetId);
+            checkedBackend.SystemDefaultGuard = captureSystemDefaultGuard?.Invoke(state);
             if (dryRun) return Result("planned", "restore_ready");
 
             var transaction = new GammaCalibrationTransaction(checkedBackend, journal, getCancellationReason: getCancellationReason);
@@ -70,6 +72,8 @@ public sealed class CalibrationBindingRestorer(IDisplayService displays, IGammaC
     {
         private readonly GammaProfileSelection _selection = new(binding.ProfileName, "current-user", "current-user");
 
+        public Action? SystemDefaultGuard { private get; set; }
+
         public GammaDeviceState Read(string displayId) => backend.Read(displayId);
 
         public void VerifyProfile(GammaDeviceState state)
@@ -96,7 +100,11 @@ public sealed class CalibrationBindingRestorer(IDisplayService displays, IGammaC
         public bool TryWrite(GammaDeviceState expected, GammaRamp ramp, Func<bool>? canWrite = null)
         {
             // Rollback must remain possible if the selected file disappeared after the write.
-            if (ramp.Matches(binding.Ramp)) VerifyProfile(expected);
+            if (ramp.Matches(binding.Ramp))
+            {
+                VerifyProfile(expected);
+                SystemDefaultGuard?.Invoke();
+            }
             return backend.TryWrite(expected, ramp, canWrite);
         }
 
@@ -106,7 +114,11 @@ public sealed class CalibrationBindingRestorer(IDisplayService displays, IGammaC
             return _selection;
         }
 
-        public void VerifyCommittedProfile(GammaCalibrationSession session) => VerifyInstalledFile();
+        public void VerifyCommittedProfile(GammaCalibrationSession session)
+        {
+            VerifyInstalledFile();
+            SystemDefaultGuard?.Invoke();
+        }
 
         public bool RestoreProfile(GammaCalibrationSession session, GammaDeviceState expected, Action? beforeSelectionRestore = null) => false;
     }
