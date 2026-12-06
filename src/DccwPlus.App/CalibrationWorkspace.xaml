@@ -25,11 +25,10 @@
       <ComboBox x:Name="StepPicker" SelectionChanged="StepChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Text[WizardStep]}" />
       <Button x:Name="FullScreenButton" Grid.Column="1" Content="{Binding Text[FullScreen]}" Click="FullScreenClicked" />
     </Grid>
-    <ScrollViewer x:Name="StepScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="24,2,24,16"
+    <ScrollViewer x:Name="StepScroll" Grid.Row="1" IsTabStop="True" HorizontalScrollBarVisibility="Disabled" Padding="24,2,24,16"
                   SizeChanged="StepScrollSizeChanged">
       <StackPanel Spacing="14">
         <StackPanel x:Name="PreparationControls" Spacing="14">
-          <TextBlock Text="{Binding Text[WizardSubtitle]}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
           <Border Style="{StaticResource Card}">
             <StackPanel Spacing="8">
               <ComboBox x:Name="DisplayPicker" Header="{Binding Text[Display]}"

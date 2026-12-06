@@ -6,111 +6,195 @@
     <Grid.RowDefinitions><RowDefinition Height="48" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
     <Grid.KeyboardAccelerators>
       <KeyboardAccelerator x:Name="CancelPreviewKey" Key="Escape" IsEnabled="False" Invoked="CancelPreviewKeyInvoked" />
+      <KeyboardAccelerator x:Name="BackKey" Key="Left" Modifiers="Menu" Invoked="BackKeyInvoked" />
     </Grid.KeyboardAccelerators>
-    <Grid x:Name="TitleBar" Background="Transparent" Padding="16,0,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-        <Image Source="Assets/Square44x44Logo.png" Width="24" Height="24" />
-        <TextBlock Text="DCCW++" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
-      </StackPanel>
+    <Grid x:Name="TitleBar" Padding="8,0,0,0" ColumnSpacing="2">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Button x:Name="BackButton" Style="{StaticResource ChromeButton}" Click="BackClicked" Visibility="Collapsed"
+              AutomationProperties.Name="{Binding Text[Back]}" ToolTipService.ToolTip="{Binding Text[Back]}">
+        <FontIcon Glyph="&#xE72B;" FontSize="14" />
+      </Button>
+      <Button x:Name="HomeButton" Grid.Column="1" Style="{StaticResource ChromeButton}" Click="HomeClicked"
+              AutomationProperties.Name="{Binding Text[Home]}" ToolTipService.ToolTip="{Binding Text[Home]}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Image Source="Assets/Square44x44Logo.png" Width="20" Height="20" />
+          <TextBlock Text="DCCW++" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <FontIcon x:Name="CrumbSeparator" Grid.Column="2" Glyph="&#xE76C;" FontSize="10" VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="Collapsed" />
+      <TextBlock x:Name="CrumbTitle" Grid.Column="3" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
     </Grid>
     <InfoBar x:Name="BackgroundPreview" Grid.Row="1" IsOpen="False" IsClosable="False">
       <InfoBar.ActionButton>
         <Button x:Name="BackgroundPreviewAction" Click="BackgroundPreviewActionClicked" />
       </InfoBar.ActionButton>
     </InfoBar>
-    <NavigationView x:Name="Navigation" Grid.Row="2" IsBackButtonVisible="Collapsed" IsSettingsVisible="True"
-       PaneDisplayMode="Auto" OpenPaneLength="216" SelectionChanged="NavigationChanged">
-      <NavigationView.Header>
-        <TextBlock x:Name="PageHeading" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
-                   AutomationProperties.HeadingLevel="Level1" />
-      </NavigationView.Header>
-      <NavigationView.MenuItems>
-        <NavigationViewItem x:Name="CalibrationNav" Content="{Binding Text[Calibration]}" Tag="calibration">
-          <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="{Binding Text[Analysis]}" Tag="analysis"><NavigationViewItem.Icon><FontIcon Glyph="&#xE790;" /></NavigationViewItem.Icon></NavigationViewItem>
-        <NavigationViewItem Content="{Binding Text[Presets]}" Tag="presets"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon></NavigationViewItem>
-        <NavigationViewItem Content="{Binding Text[References]}" Tag="references"><NavigationViewItem.Icon><FontIcon Glyph="&#xEB9F;" /></NavigationViewItem.Icon></NavigationViewItem>
-      </NavigationView.MenuItems>
-      <Grid>
-        <local:CalibrationWorkspace x:Name="Workspace" />
-        <ScrollViewer x:Name="PageScroll" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" Padding="28,20,28,32">
-          <StackPanel Spacing="20" MaxWidth="1120" HorizontalAlignment="Stretch">
-            <StackPanel x:Name="PresetsPanel" Visibility="Collapsed" Spacing="20">
-              <TextBlock Text="{Binding Text[PresetsSubtitle]}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Content="{Binding Text[Import]}" Click="ImportClicked" Style="{ThemeResource AccentButtonStyle}" />
-                <Button Content="{Binding Text[ImportCopy]}" Click="ImportCopyClicked" />
-                <Button Content="{Binding Text[Refresh]}" Click="RefreshClicked" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Content="{Binding Text[Export]}" Click="ExportClicked" />
-                <Button Content="{Binding Text[LoadDraft]}" Click="LoadClicked" />
-                <Button x:Name="RenamePresetButton" Content="{Binding Text[RenamePreset]}" Click="RenamePresetClicked" IsEnabled="False" />
-                <Button x:Name="DeletePresetButton" Content="{Binding Text[DeletePreset]}" Click="DeletePresetClicked" IsEnabled="False" />
-              </StackPanel>
-              <ListView x:Name="PresetList" ItemsSource="{Binding Presets}" SelectionMode="Single" MinHeight="180"
-                      SelectionChanged="PresetSelectionChanged" AutomationProperties.Name="{Binding Text[Presets]}">
-                <ListView.ItemTemplate><DataTemplate><StackPanel Padding="12" Spacing="6">
-                  <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                  <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                  <TextBlock Text="{Binding Author}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel></DataTemplate></ListView.ItemTemplate>
-              </ListView>
-              <TextBlock x:Name="PresetBindingsText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
-              <TextBlock Text="{Binding Text[PresetSafety]}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-            <StackPanel x:Name="ReferencesPanel" Visibility="Collapsed" Spacing="20">
-              <Border Style="{StaticResource Card}"><StackPanel Spacing="16">
-                <TextBlock Text="{Binding Text[ReferenceMessage]}" TextWrapping="Wrap" />
-                <Button Content="{Binding Text[ChooseReferencePhotos]}" Click="ChoosePhotosClicked" />
-                <ComboBox x:Name="PhotoPicker" DisplayMemberPath="Name" SelectionChanged="PhotoChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Text[References]}" />
-                <Button x:Name="ReferenceFullScreenButton" Content="{Binding Text[FullScreen]}" IsEnabled="False" Click="ReferenceFullScreenClicked" />
-                <InfoBar x:Name="ReferencePhotoError" Severity="Error" IsOpen="False" IsClosable="False"
-                         Title="{Binding Text[ReferencePhotoOpenFailed]}" />
-                <InfoBar x:Name="ReferencePlacementWarning" Severity="Warning" IsOpen="False" IsClosable="False"
-                         Title="{Binding Text[ReferenceDisplayUnavailable]}" />
-                <Image x:Name="ReferencePhoto" MaxHeight="540" Stretch="Uniform" />
-              </StackPanel></Border>
-            </StackPanel>
-            <local:DisplayAnalysisView x:Name="Analysis" Visibility="Collapsed" />
-            <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Spacing="20">
-              <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
-                <TextBlock Text="{Binding Text[Language]}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                <ComboBox x:Name="LanguagePicker" DisplayMemberPath="Label" SelectionChanged="LanguageChanged"
-                        MinWidth="220" AutomationProperties.Name="{Binding Text[Language]}" />
-                <TextBlock Text="{Binding Text[LanguageHint]}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              </StackPanel></Border>
-              <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
-                <ToggleSwitch x:Name="StartupToggle" Header="{Binding Text[Startup]}" OnContent="{Binding Text[On]}" OffContent="{Binding Text[Off]}" Toggled="StartupChanged" />
-                <TextBlock x:Name="StartupStateText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <HyperlinkButton x:Name="StartupSettingsLink" Content="{Binding Text[OpenWindowsStartupSettings]}"
-                                 Click="OpenWindowsStartupSettingsClicked" Visibility="Collapsed" />
-                <TextBlock Text="{Binding Text[StartupHint]}" TextWrapping="Wrap" />
-                <TextBlock x:Name="RestoreReportText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           AutomationProperties.LiveSetting="Polite" />
-                <Button Content="{Binding Text[RefreshRestoreResults]}" Click="RefreshRestoreResultsClicked" />
-                <ComboBox x:Name="BindingPicker" Header="{Binding Text[BindingDisplay]}" DisplayMemberPath="Label"
-                        HorizontalAlignment="Stretch" SelectionChanged="BindingSelectionChanged" />
-                <TextBlock x:Name="BindingStateText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                         AutomationProperties.LiveSetting="Polite" />
-                <ToggleSwitch x:Name="BindingToggle" Header="{Binding Text[BindingRestore]}" IsEnabled="False"
-                            OnContent="{Binding Text[On]}" OffContent="{Binding Text[Off]}" Toggled="BindingChanged" />
-                <Button x:Name="RemoveBindingButton" Content="{Binding Text[RemoveDisplayBinding]}" IsEnabled="False" Click="RemoveBindingClicked" />
-              </StackPanel></Border>
-              <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
-                <TextBlock Text="{Binding Text[AgentTitle]}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                <TextBlock Text="dccwpp.exe capabilities --json" FontFamily="Cascadia Mono, Consolas"
-                           IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Text[AgentHint]}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock Text="{Binding DataDirectory}" IsTextSelectionEnabled="True" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
-              </StackPanel></Border>
-              <HyperlinkButton Content="DCCW++ 0.2 · GPL-3.0-only" NavigateUri="https://www.gnu.org/licenses/gpl-3.0.html" />
-            </StackPanel>
-            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+    <local:HomeView x:Name="Home" Grid.Row="2" Navigated="HomeNavigated" />
+
+    <Grid x:Name="PageHost" Grid.Row="2" Visibility="Collapsed" SizeChanged="PageHostSizeChanged">
+      <Grid x:Name="PageColumn" MaxWidth="1164" HorizontalAlignment="Center">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+        <Grid x:Name="PageHeader" Padding="24,12,24,16" ColumnSpacing="16">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource PageIcon}">
+            <FontIcon x:Name="PageGlyph" FontSize="20" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock x:Name="PageTitle" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock x:Name="PageSubtitle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                       MaxLines="2" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-        </ScrollViewer>
+        </Grid>
+        <Grid x:Name="PageBody" Grid.Row="1">
+          <local:CalibrationWorkspace x:Name="Workspace" Visibility="Collapsed" />
+          <ScrollViewer x:Name="PageScroll" Visibility="Collapsed" IsTabStop="True" HorizontalScrollBarVisibility="Disabled" Padding="24,4,24,32">
+            <StackPanel Spacing="20" MaxWidth="1116" HorizontalAlignment="Stretch">
+              <StackPanel x:Name="PresetsPanel" Visibility="Collapsed" Spacing="20">
+                <Border Style="{StaticResource Card}">
+                  <StackPanel Spacing="12">
+                    <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left" IsOpen="False" OverflowButtonVisibility="Collapsed">
+                      <AppBarButton x:Name="ImportButton" Click="ImportClicked" Label="{Binding Text[Import]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE8B5;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarButton x:Name="ImportCopyButton" Click="ImportCopyClicked" Label="{Binding Text[ImportCopy]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE8C8;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarButton x:Name="RefreshPresetsButton" Click="RefreshClicked" Label="{Binding Text[Refresh]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE72C;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarSeparator />
+                      <AppBarButton x:Name="ExportButton" Click="ExportClicked" Label="{Binding Text[Export]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE74E;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarButton x:Name="LoadButton" Click="LoadClicked" Label="{Binding Text[LoadDraft]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE8E5;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarButton x:Name="RenamePresetButton" Click="RenamePresetClicked" IsEnabled="False" Label="{Binding Text[RenamePreset]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE8AC;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                      <AppBarButton x:Name="DeletePresetButton" Click="DeletePresetClicked" IsEnabled="False" Label="{Binding Text[DeletePreset]}">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE74D;" /></AppBarButton.Icon>
+                      </AppBarButton>
+                    </CommandBar>
+                    <ListView x:Name="PresetList" ItemsSource="{Binding Presets}" SelectionMode="Single" MinHeight="180"
+                              SelectionChanged="PresetSelectionChanged" AutomationProperties.Name="{Binding Text[Presets]}">
+                      <ListView.ItemTemplate><DataTemplate>
+                        <Grid ColumnSpacing="14" Padding="4,8">
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                          <Border Style="{StaticResource IconTile}">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="16" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                          </Border>
+                          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="{Binding Author}" Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate></ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel x:Name="PresetsEmpty" Visibility="Collapsed" Spacing="10" Margin="0,28,0,28" HorizontalAlignment="Center">
+                      <FontIcon Glyph="&#xE8B7;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding Text[PresetsEmpty]}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <TextBlock x:Name="PresetBindingsText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.LiveSetting="Polite" />
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="16">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <FontIcon Glyph="&#xE7BA;" FontSize="16" Foreground="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Text[PresetSafety]}" TextWrapping="Wrap" MaxWidth="900" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+              <StackPanel x:Name="ReferencesPanel" Visibility="Collapsed" Spacing="20">
+                <Border Style="{StaticResource Card}"><StackPanel Spacing="16">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Content="{Binding Text[ChooseReferencePhotos]}" Click="ChoosePhotosClicked" Style="{ThemeResource AccentButtonStyle}" />
+                    <Button x:Name="ReferenceFullScreenButton" Content="{Binding Text[FullScreen]}" IsEnabled="False" Click="ReferenceFullScreenClicked" />
+                  </StackPanel>
+                  <StackPanel x:Name="ReferenceEmpty" Spacing="10" Margin="0,20,0,20" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xEB9F;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding Text[ReferencesEmpty]}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  </StackPanel>
+                  <ComboBox x:Name="PhotoPicker" DisplayMemberPath="Name" SelectionChanged="PhotoChanged" HorizontalAlignment="Stretch"
+                            Visibility="Collapsed" AutomationProperties.Name="{Binding Text[References]}" />
+                  <InfoBar x:Name="ReferencePhotoError" Severity="Error" IsOpen="False" IsClosable="False"
+                           Title="{Binding Text[ReferencePhotoOpenFailed]}" />
+                  <InfoBar x:Name="ReferencePlacementWarning" Severity="Warning" IsOpen="False" IsClosable="False"
+                           Title="{Binding Text[ReferenceDisplayUnavailable]}" />
+                  <Image x:Name="ReferencePhoto" MaxHeight="540" Stretch="Uniform" />
+                </StackPanel></Border>
+              </StackPanel>
+              <local:DisplayAnalysisView x:Name="Analysis" Visibility="Collapsed" />
+              <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Spacing="20">
+                <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Border Style="{StaticResource IconTile}">
+                      <FontIcon Glyph="&#xE774;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                    </Border>
+                    <TextBlock Text="{Binding Text[Language]}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <ComboBox x:Name="LanguagePicker" DisplayMemberPath="Label" SelectionChanged="LanguageChanged"
+                            MinWidth="220" AutomationProperties.Name="{Binding Text[Language]}" />
+                  <TextBlock Text="{Binding Text[LanguageHint]}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Border Style="{StaticResource IconTile}">
+                      <FontIcon Glyph="&#xE7E8;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                    </Border>
+                    <TextBlock Text="{Binding Text[Startup]}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <ToggleSwitch x:Name="StartupToggle" Header="{Binding Text[Startup]}" OnContent="{Binding Text[On]}" OffContent="{Binding Text[Off]}" Toggled="StartupChanged" />
+                  <TextBlock x:Name="StartupStateText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  <HyperlinkButton x:Name="StartupSettingsLink" Content="{Binding Text[OpenWindowsStartupSettings]}"
+                                   Click="OpenWindowsStartupSettingsClicked" Visibility="Collapsed" />
+                  <TextBlock Text="{Binding Text[StartupHint]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="RestoreReportText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <Button Content="{Binding Text[RefreshRestoreResults]}" Click="RefreshRestoreResultsClicked" />
+                  <ComboBox x:Name="BindingPicker" Header="{Binding Text[BindingDisplay]}" DisplayMemberPath="Label"
+                            HorizontalAlignment="Stretch" SelectionChanged="BindingSelectionChanged" />
+                  <TextBlock x:Name="BindingStateText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <ToggleSwitch x:Name="BindingToggle" Header="{Binding Text[BindingRestore]}" IsEnabled="False"
+                                OnContent="{Binding Text[On]}" OffContent="{Binding Text[Off]}" Toggled="BindingChanged" />
+                  <Button x:Name="RemoveBindingButton" Content="{Binding Text[RemoveDisplayBinding]}" IsEnabled="False" Click="RemoveBindingClicked" />
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Border Style="{StaticResource IconTile}">
+                      <FontIcon Glyph="&#xE943;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                    </Border>
+                    <TextBlock Text="{Binding Text[AgentTitle]}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <Border Style="{StaticResource Chip}" Padding="12,8" Margin="0" HorizontalAlignment="Left">
+                    <TextBlock Text="dccwpp.exe capabilities --json" FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" />
+                  </Border>
+                  <TextBlock Text="{Binding Text[AgentHint]}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  <TextBlock Text="{Binding DataDirectory}" IsTextSelectionEnabled="True" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel></Border>
+                <HyperlinkButton Content="DCCW++ 0.2 · GPL-3.0-only" NavigateUri="https://www.gnu.org/licenses/gpl-3.0.html" />
+              </StackPanel>
+              <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
       </Grid>
-    </NavigationView>
+    </Grid>
   </Grid>
 </Window>

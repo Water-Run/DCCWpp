@@ -5,10 +5,47 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><controls:XamlControlsResources /></ResourceDictionary.MergedDictionaries>
+
+      <!-- Brand accent: a periwinkle that stays legible on Mica in both themes. -->
+      <Color x:Key="SystemAccentColor">#6E7BFF</Color>
+      <Color x:Key="SystemAccentColorLight1">#8A95FF</Color>
+      <Color x:Key="SystemAccentColorLight2">#A6AFFF</Color>
+      <Color x:Key="SystemAccentColorLight3">#C3C9FF</Color>
+      <Color x:Key="SystemAccentColorDark1">#5A66E0</Color>
+      <Color x:Key="SystemAccentColorDark2">#4652C2</Color>
+      <Color x:Key="SystemAccentColorDark3">#323EA4</Color>
+
+      <!-- Mid-tones that keep their contrast on a light or a dark backdrop. -->
+      <LinearGradientBrush x:Key="BrandGradient" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#6E7BFF" Offset="0" />
+        <GradientStop Color="#0FA596" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="AccentGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#7C88FF" Offset="0" />
+        <GradientStop Color="#35D6C0" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="CardGlow" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#2C6E7BFF" Offset="0" />
+        <GradientStop Color="#126E7BFF" Offset="0.5" />
+        <GradientStop Color="#0035D6C0" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="EdidGradient" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#FFC76E" Offset="0" />
+        <GradientStop Color="#FF9B3F" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="IccGradient" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#62EBD6" Offset="0" />
+        <GradientStop Color="#45B8EE" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="AccentTintBrush" Color="#2E6E7BFF" />
+      <SolidColorBrush x:Key="AccentSoftBrush" Color="#576E7BFF" />
+      <SolidColorBrush x:Key="EdidSeriesBrush" Color="#FFB454" />
+      <SolidColorBrush x:Key="IccSeriesBrush" Color="#3FD8E0" />
+
       <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="8" /><Setter Property="Padding" Value="24" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="12" /><Setter Property="Padding" Value="24" />
       </Style>
       <Style x:Key="SectionTitle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" />
@@ -25,8 +62,115 @@
         <Setter Property="Padding" Value="8,2,8,3" /><Setter Property="Margin" Value="0,0,6,6" />
       </Style>
       <Style x:Key="ChipText" TargetType="TextBlock"><Setter Property="FontSize" Value="12" /></Style>
+      <Style x:Key="Pill" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="13" /><Setter Property="Padding" Value="12,5" />
+      </Style>
+      <Style x:Key="PillText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+      <Style x:Key="PageIcon" TargetType="Border">
+        <Setter Property="Width" Value="46" /><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Background" Value="{StaticResource AccentTintBrush}" /><Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style x:Key="IconTile" TargetType="Border">
+        <Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" /><Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Background" Value="{StaticResource AccentTintBrush}" /><Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style x:Key="StatValue" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="26" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      </Style>
+      <Style x:Key="StatCaption" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      </Style>
       <Style x:Key="FullScreenPatternFooter" TargetType="StackPanel">
         <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+      </Style>
+
+      <!-- Title bar buttons: no chrome until the pointer arrives. -->
+      <Style x:Key="ChromeButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="8" />
+        <Setter Property="MinWidth" Value="32" /><Setter Property="MinHeight" Value="32" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                      Padding="{TemplateBinding Padding}">
+                <ContentPresenter x:Name="Content" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  Foreground="{TemplateBinding Foreground}" />
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                        <Setter Target="Content.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                        <Setter Target="Content.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                      <VisualState.Setters><Setter Target="Root.Opacity" Value="0.4" /></VisualState.Setters>
+                    </VisualState>
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+              </Border>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
+      <!-- A large tappable card: the launch page entry. -->
+      <Style x:Key="HomeCardButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="14" /><Setter Property="Padding" Value="20,18" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Grid>
+                <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                  <ContentPresenter HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                </Border>
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                        <Setter Target="Root.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                        <Setter Target="Root.BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled" />
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
       </Style>
     </ResourceDictionary>
   </Application.Resources>

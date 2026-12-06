@@ -127,6 +127,9 @@ public sealed partial class CalibrationWorkspace : UserControl
         _setting = false; UpdateStep(); UpdateUi(); RefreshRecovery();
     }
 
+    // Focus lands on the step scroll region after a page swap, so the next Tab stays on the calibration page.
+    internal void FocusContent() => StepScroll.Focus(FocusState.Programmatic);
+
     internal void SetCalibrationPageVisible(bool visible)
     {
         if (_calibrationPageVisible == visible) return;

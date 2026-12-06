@@ -23,7 +23,15 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _photoLoad;
     private SoftwareBitmap? _referenceBitmap;
     private bool _closed;
-    private string _headingKey = "CalibrationTitle";
+    private string _page = "home";
+    private static readonly Dictionary<string, (string Title, string Subtitle, string Glyph)> Pages = new()
+    {
+        ["calibration"] = ("CalibrationTitle", "CalibrationCardDescription", "\uE7F4"),
+        ["analysis"] = ("Analysis", "AnalysisSubtitle", "\uE790"),
+        ["presets"] = ("Presets", "PresetsSubtitle", "\uE8B7"),
+        ["references"] = ("References", "ReferenceMessage", "\uEB9F"),
+        ["settings"] = ("Settings", "SettingsCardDescription", "\uE713"),
+    };
     private readonly StartupService _startup = new();
     private readonly CalibrationBindingService _bindings = new(DataPaths.DefaultRoot);
     private CalibrationRestoreReport? _lastRestore;
@@ -44,7 +52,7 @@ public sealed partial class MainWindow : Window
             CancelPhotoLoad();
             ClearReferencePhoto();
         };
-        Navigation.SelectedItem = CalibrationNav;
+        ShowPage("home");
         UpdateLanguage(); _updating = false;
         Root.Loaded += async (_, _) => await RefreshStartupAsync();
         Activated += async (_, e) =>
@@ -54,30 +62,37 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    internal WizardLaunchOutcome PrepareWizardLaunch(WizardLaunchRequest request) => Workspace.PrepareWizardLaunch(request);
-
-    private void NavigationChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    internal WizardLaunchOutcome PrepareWizardLaunch(WizardLaunchRequest request)
     {
-        if (Workspace is null || PageScroll is null) return;
-        string page = args.IsSettingsSelected ? "settings" : (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "calibration";
+        var outcome = Workspace.PrepareWizardLaunch(request);
+        if (outcome == WizardLaunchOutcome.Opened) ShowPage("calibration");
+        return outcome;
+    }
+
+    // One page at a time. The launch page lists the capabilities; every other page is a drill-down with a back button.
+    private void ShowPage(string page)
+    {
+        if (page != "home" && !Pages.ContainsKey(page)) page = "home";
+        bool changed = page != _page;
         if (page != "references") Workspace.CloseReferencePhoto();
-        _headingKey = page switch
-        {
-            "analysis" => "Analysis",
-            "presets" => "Presets",
-            "references" => "References",
-            "settings" => "Settings",
-            _ => "CalibrationTitle"
-        };
-        PageHeading.Text = Model.Text[_headingKey];
+        _page = page;
+        bool home = page == "home";
+        Visibility crumb = home ? Visibility.Collapsed : Visibility.Visible;
+        Home.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        PageHost.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Visibility = crumb;
+        CrumbSeparator.Visibility = crumb;
+        CrumbTitle.Visibility = crumb;
         Workspace.Visibility = page == "calibration" ? Visibility.Visible : Visibility.Collapsed;
         PageScroll.Visibility = page == "calibration" ? Visibility.Collapsed : Visibility.Visible;
         PresetsPanel.Visibility = page == "presets" ? Visibility.Visible : Visibility.Collapsed;
         ReferencesPanel.Visibility = page == "references" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         Analysis.Visibility = page == "analysis" ? Visibility.Visible : Visibility.Collapsed;
-        if (page == "analysis") Analysis.Refresh();
         Workspace.SetCalibrationPageVisible(page == "calibration");
+        if (page == "analysis") Analysis.Refresh();
+        if (home) Home.Refresh();
+        UpdatePageHeader();
         UpdateBackgroundPreview();
         Model.Status = "";
         if (page == "settings")
@@ -86,6 +101,47 @@ public sealed partial class MainWindow : Window
             _ = RefreshStartupAsync();
         }
         if (page == "presets") UpdatePresetSelection();
+        if (changed && !home)
+        {
+            Motion.Entrance(PageHeader, 0, 10f);
+            Motion.Entrance(PageBody, 70, 18f);
+        }
+        if (changed) FocusPage();
+    }
+
+    // The clicked card or back button collapses with the focus still on it, and focus would land on the title-bar home button
+    // with its tooltip over the page header. Parking focus on the page's scroll region keeps the next Tab on the new page.
+    private void FocusPage()
+    {
+        if (_page == "calibration") Workspace.FocusContent();
+        else if (_page == "home") Home.FocusContent();
+        else PageScroll.Focus(FocusState.Programmatic);
+    }
+
+    // An explicit width keeps the header and the scrolling body on the same column at every window size.
+    private void PageHostSizeChanged(object sender, SizeChangedEventArgs e) => PageColumn.Width = Math.Min(e.NewSize.Width, 1164);
+
+    private void UpdatePageHeader()
+    {
+        if (_page == "home") return;
+        var (title, subtitle, glyph) = Pages[_page];
+        PageTitle.Text = Model.Text[title];
+        PageSubtitle.Text = Model.Text[subtitle];
+        PageGlyph.Glyph = glyph;
+        CrumbTitle.Text = Model.Text[title];
+    }
+
+    private void HomeNavigated(string page) => ShowPage(page);
+
+    private void BackClicked(object sender, RoutedEventArgs e) => ShowPage("home");
+
+    private void HomeClicked(object sender, RoutedEventArgs e) => ShowPage("home");
+
+    private void BackKeyInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_page == "home") return;
+        args.Handled = true;
+        ShowPage("home");
     }
     private void UpdateBackgroundPreview()
     {
@@ -110,7 +166,7 @@ public sealed partial class MainWindow : Window
     }
     private async void BackgroundPreviewActionClicked(object sender, RoutedEventArgs e)
     {
-        if (Workspace.HasPendingPreviewRecovery) Navigation.SelectedItem = CalibrationNav;
+        if (Workspace.HasPendingPreviewRecovery) ShowPage("calibration");
         else await Workspace.CancelPreviewAsync();
     }
     private void RefreshClicked(object sender, RoutedEventArgs e)
@@ -146,7 +202,7 @@ public sealed partial class MainWindow : Window
     private void LoadClicked(object sender, RoutedEventArgs e)
     {
         if (PresetList.SelectedItem is not CalibrationPreset preset) { Model.Status = Model.Text["SelectPreset"]; return; }
-        Workspace.LoadPreset(preset); Navigation.SelectedItem = CalibrationNav;
+        Workspace.LoadPreset(preset); ShowPage("calibration");
     }
     private void RefreshPresetSelection(Guid? id)
     {
@@ -157,6 +213,9 @@ public sealed partial class MainWindow : Window
     private void UpdatePresetSelection()
     {
         if (PresetList is null || RenamePresetButton is null || DeletePresetButton is null || PresetBindingsText is null) return;
+        bool empty = Model.Presets.Count == 0;
+        PresetList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        PresetsEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         RenamePresetButton.IsEnabled = false;
         DeletePresetButton.IsEnabled = false;
         PresetBindingsText.Text = "";
@@ -233,6 +292,7 @@ public sealed partial class MainWindow : Window
             InitializePicker(picker); var files = await picker.PickMultipleFilesAsync();
             if (_closed || files.Count == 0) return;
             PhotoPicker.ItemsSource = files; PhotoPicker.SelectedIndex = 0;
+            ReferenceEmpty.Visibility = Visibility.Collapsed; PhotoPicker.Visibility = Visibility.Visible;
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -316,8 +376,8 @@ public sealed partial class MainWindow : Window
     private void UpdateLanguage()
     {
         Root.Language = Model.Text.EffectiveLanguage; Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = Model.Text.EffectiveLanguage;
-        PageHeading.Text = Model.Text[_headingKey];
-        if (Navigation.SettingsItem is NavigationViewItem settings) settings.Content = Model.Text["Settings"];
+        UpdatePageHeader();
+        Home.UpdateLanguage();
         Analysis.UpdateLanguage();
         LanguageOption[] languages =
         [
