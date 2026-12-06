@@ -47,17 +47,11 @@ public static class CieDiagram
 
     private static void Fill(Span<byte> pixel, Chromaticity chromaticity)
     {
-        var (r, g, b) = ColorMath.LinearSrgb(ColorMath.ToXyz(chromaticity));
-        double minimum = Math.Min(r, Math.Min(g, b));
-        if (minimum < 0) { r -= minimum; g -= minimum; b -= minimum; }
-        double maximum = Math.Max(r, Math.Max(g, b));
-        if (!(maximum > 0)) return;
-        pixel[0] = Encode(b / maximum);
-        pixel[1] = Encode(g / maximum);
-        pixel[2] = Encode(r / maximum);
+        var (r, g, b) = ColorMath.SrgbPreview(chromaticity);
+        if (r == 0 && g == 0 && b == 0) return;
+        pixel[0] = b;
+        pixel[1] = g;
+        pixel[2] = r;
         pixel[3] = 255;
     }
-
-    private static byte Encode(double linear) =>
-        (byte)Math.Clamp(Math.Round(255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - 0.055)), 0, 255);
 }

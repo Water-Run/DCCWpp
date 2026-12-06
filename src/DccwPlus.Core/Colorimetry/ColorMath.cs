@@ -145,6 +145,20 @@ public static class ColorMath
 
     public static (double R, double G, double B) LinearSrgb((double X, double Y, double Z) xyz) => Transform(SrgbFromXyz, xyz);
 
+    // An sRGB preview of a chromaticity at full brightness, for orientation only. The channels are normalised to the brightest one.
+    public static (byte R, byte G, byte B) SrgbPreview(Chromaticity chromaticity)
+    {
+        var (r, g, b) = LinearSrgb(ToXyz(chromaticity));
+        double minimum = Math.Min(r, Math.Min(g, b));
+        if (minimum < 0) { r -= minimum; g -= minimum; b -= minimum; }
+        double maximum = Math.Max(r, Math.Max(g, b));
+        if (!(maximum > 0) || !double.IsFinite(maximum)) return (0, 0, 0);
+        return (Encode(r / maximum), Encode(g / maximum), Encode(b / maximum));
+    }
+
+    private static byte Encode(double linear) =>
+        (byte)Math.Clamp(Math.Round(255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - 0.055)), 0, 255);
+
     public static double[] IdentityMatrix => Identity;
 
     private static List<(double X, double Y)> Orient(Chromaticity a, Chromaticity b, Chromaticity c)
