@@ -69,7 +69,11 @@ public sealed partial class DisplayAnalysisView : UserControl
             }
             finally { _updating = false; }
         }
-        if (_current is { } analysis && Visibility == Visibility.Visible) Render(analysis, text);
+        if (_current is { } analysis)
+        {
+            UpdateNotice(analysis, text);
+            if (Visibility == Visibility.Visible) Render(analysis, text);
+        }
     }
 
     private void DisplayChanged(object sender, SelectionChangedEventArgs e)
@@ -99,6 +103,7 @@ public sealed partial class DisplayAnalysisView : UserControl
             _current = null;
             AnalysisContent.Visibility = Visibility.Collapsed;
             EmptyText.Visibility = Visibility.Visible;
+            NoticeBar.IsOpen = false;
             Diagram.SetGamuts([]);
             return;
         }
@@ -111,14 +116,34 @@ public sealed partial class DisplayAnalysisView : UserControl
             _current = null;
             AnalysisContent.Visibility = Visibility.Collapsed;
             EmptyText.Visibility = Visibility.Collapsed;
+            NoticeBar.IsOpen = false;
             FailureBar.Message = text["AnalysisFailed"] + " " + ex.Message;
             FailureBar.IsOpen = true;
             return;
         }
         EmptyText.Visibility = Visibility.Collapsed;
         AnalysisContent.Visibility = Visibility.Visible;
+        UpdateNotice(_current, text);
         // The tables and the diagram are drawn only while the page is on screen; navigating to it refreshes them.
         if (Visibility == Visibility.Visible) Render(_current, text);
+    }
+
+    // Names the declared source that is missing, so an all-empty read-out is never read as a broken page.
+    private void UpdateNotice(DisplayColorAnalysis analysis, LocalizationService text)
+    {
+        var parts = new List<string>();
+        if (analysis.Edid is null) parts.Add(text["AnalysisNoticeNoEdid"]);
+        else if (analysis.EdidGamut is null) parts.Add(text["AnalysisNoticeEdidNoPrimaries"]);
+        if (analysis.ProfileName is null) parts.Add(text["AnalysisNoticeNoProfile"]);
+        else if (analysis.ProfileColorimetry is null) parts.Add(text["AnalysisNoticeProfileUnreadable"]);
+        if (parts.Count == 0)
+        {
+            NoticeBar.IsOpen = false;
+            return;
+        }
+        if (WindowsDisplaySession.IsRemote()) parts.Add(text["AnalysisNoticeRemote"]);
+        NoticeBar.Message = string.Join(" ", parts);
+        NoticeBar.IsOpen = true;
     }
 
     private void Render(DisplayColorAnalysis analysis, LocalizationService text)
@@ -392,7 +417,7 @@ public sealed partial class DisplayAnalysisView : UserControl
         Detail(IccPanel, text["IccFile"], name);
         if (analysis.ProfileColorimetry is not { } icc)
         {
-            IccPanel.Children.Add(Muted(text["AnalysisFailed"]));
+            IccPanel.Children.Add(Muted(text["AnalysisNoticeProfileUnreadable"]));
             return;
         }
         Detail(IccPanel, text["IccStatus"], text["Status_" + icc.Status]);
