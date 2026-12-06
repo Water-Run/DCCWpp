@@ -46,6 +46,23 @@ internal static class DisplayConfigurationQuery
         return new(topology, displays);
     }
 
+    // Monitor device paths of the active targets, keyed by target key. Read-only.
+    public static IReadOnlyDictionary<string, string> ReadMonitorPaths()
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var configuration = ReadActiveConfiguration();
+        if (configuration is null) return result;
+        foreach (var path in configuration.Paths)
+        {
+            if ((path.Flags & PathActive) == 0) continue;
+            string key = TargetKey(path);
+            if (result.ContainsKey(key)) continue;
+            string? monitorPath = ReadTarget(path.TargetAdapterLow, path.TargetAdapterHigh, path.TargetId).MonitorPath;
+            if (!string.IsNullOrWhiteSpace(monitorPath)) result[key] = monitorPath;
+        }
+        return result;
+    }
+
     private static ActiveConfiguration? ReadActiveConfiguration()
     {
         if (Marshal.SizeOf<PathInfo>() != 72 || Marshal.SizeOf<ModeInfo>() != 64) return null;
@@ -98,7 +115,7 @@ internal static class DisplayConfigurationQuery
         names.TryGetValue(gdiName ?? "", out var gdi);
         var target = ReadTarget(path.TargetAdapterLow, path.TargetAdapterHigh, path.TargetId);
         string? monitorName = MatchMonitor(target.MonitorPath, gdi.Monitors ?? []);
-        string targetKey = $"{path.TargetAdapterHigh:X8}:{path.TargetAdapterLow:X8}:{path.TargetId}";
+        string targetKey = TargetKey(path);
         string material = string.IsNullOrWhiteSpace(target.MonitorPath) ? "target:" + targetKey : "path:" + target.MonitorPath;
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)))[..16].ToLowerInvariant();
         var mode = SourceMode(path, modes);
@@ -206,6 +223,8 @@ internal static class DisplayConfigurationQuery
         string? key = matches.Length == 1 ? matches[0].DeviceKey : monitors.Count == 1 ? monitors[0].DeviceKey : null;
         return key?.StartsWith(@"\Registry\Machine\System\", StringComparison.OrdinalIgnoreCase) == true ? key : null;
     }
+
+    private static string TargetKey(PathInfo path) => $"{path.TargetAdapterHigh:X8}:{path.TargetAdapterLow:X8}:{path.TargetId}";
 
     private static DeviceInfo Header(int type, int size, uint low, int high, uint id) => new()
     { Type = type, Size = (uint)size, AdapterLow = low, AdapterHigh = high, Id = id };
