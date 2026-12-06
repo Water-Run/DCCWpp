@@ -256,6 +256,19 @@ internal static class Cli
                 return Success(await client.BeginAsync(displayId, candidate, seconds, requestId: requestId), json);
             }
 
+            if (remaining.FirstOrDefault() == "displays" && remaining.ElementAtOrDefault(1) == "gamut")
+            {
+                string? gamutDisplay = TakeOption(remaining, "--display");
+                if (remaining.Count != 2)
+                    throw new ArgumentException(new LocalizationService()["GamutUsage"]);
+                var analysis = new WindowsDisplayAnalysis();
+                var connected = displays.Probe().Displays;
+                if (gamutDisplay is null) return Success(analysis.Read(connected).ToArray(), json);
+                var target = connected.FirstOrDefault(item => item.Id == gamutDisplay)
+                    ?? throw new KeyNotFoundException(new LocalizationService()["GamutDisplayNotFound"]);
+                return Success(analysis.Read(target), json);
+            }
+
             if (remaining.FirstOrDefault() == "displays" && remaining.ElementAtOrDefault(1) == "restore-plan")
             {
                 string? displayId = TakeOption(remaining, "--display");

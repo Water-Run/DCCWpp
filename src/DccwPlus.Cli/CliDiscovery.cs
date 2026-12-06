@@ -18,6 +18,7 @@ internal static class CliDiscovery
         new("displays snapshot", LocalWrite),
         new("displays snapshot show", Read),
         new("displays restore-plan", Read, "--display <id>"),
+        new("displays gamut", Read, "[--display <id>]"),
         new("wizard open", UiLaunch, "[--display <display-id>] [--preset <preset-id>] [--dry-run]", supportsDryRun: true),
         new("presets list", Read),
         new("presets show", Read, "<id>"),
