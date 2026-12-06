@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
         if (page != "references") Workspace.CloseReferencePhoto();
         _headingKey = page switch
         {
+            "analysis" => "Analysis",
             "presets" => "Presets",
             "references" => "References",
             "settings" => "Settings",
@@ -74,6 +75,8 @@ public sealed partial class MainWindow : Window
         PresetsPanel.Visibility = page == "presets" ? Visibility.Visible : Visibility.Collapsed;
         ReferencesPanel.Visibility = page == "references" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        Analysis.Visibility = page == "analysis" ? Visibility.Visible : Visibility.Collapsed;
+        if (page == "analysis") Analysis.Refresh();
         Workspace.SetCalibrationPageVisible(page == "calibration");
         UpdateBackgroundPreview();
         Model.Status = "";
@@ -315,6 +318,7 @@ public sealed partial class MainWindow : Window
         Root.Language = Model.Text.EffectiveLanguage; Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = Model.Text.EffectiveLanguage;
         PageHeading.Text = Model.Text[_headingKey];
         if (Navigation.SettingsItem is NavigationViewItem settings) settings.Content = Model.Text["Settings"];
+        Analysis.UpdateLanguage();
         LanguageOption[] languages =
         [
             new("system", Model.Text["SystemLanguage"]), new("en-US", "English"),

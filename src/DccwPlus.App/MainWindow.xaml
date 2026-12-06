@@ -28,6 +28,7 @@
         <NavigationViewItem x:Name="CalibrationNav" Content="{Binding Text[Calibration]}" Tag="calibration">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
+        <NavigationViewItem Content="{Binding Text[Analysis]}" Tag="analysis"><NavigationViewItem.Icon><FontIcon Glyph="&#xE790;" /></NavigationViewItem.Icon></NavigationViewItem>
         <NavigationViewItem Content="{Binding Text[Presets]}" Tag="presets"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon></NavigationViewItem>
         <NavigationViewItem Content="{Binding Text[References]}" Tag="references"><NavigationViewItem.Icon><FontIcon Glyph="&#xEB9F;" /></NavigationViewItem.Icon></NavigationViewItem>
       </NavigationView.MenuItems>
@@ -72,6 +73,7 @@
                 <Image x:Name="ReferencePhoto" MaxHeight="540" Stretch="Uniform" />
               </StackPanel></Border>
             </StackPanel>
+            <local:DisplayAnalysisView x:Name="Analysis" Visibility="Collapsed" />
             <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Spacing="20">
               <Border Style="{StaticResource Card}"><StackPanel Spacing="12">
                 <TextBlock Text="{Binding Text[Language]}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
