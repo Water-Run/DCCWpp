@@ -262,6 +262,8 @@
   "GamutCoverage": "色域覆蓋率",
   "GamutCoverageHint": "覆蓋率是交集面積與參考色域面積之比；面積比是顯示器面積與參考色域面積之比。",
   "CoverageAreaFormat": "面積 {0}",
+  "Coverage": "覆蓋率",
+  "AreaRatio": "面積比",
   "WhitePoint": "白點",
   "ColorTemperature": "色溫",
   "Duv": "Duv",
@@ -351,5 +353,8 @@
   "SettingsCardDescription": "語言、開機啟動與顯示器繫結。",
   "TileCoverageFormat": "{0} 覆蓋率",
   "PresetsEmpty": "還沒有預設。可以匯入一個，或完成校準後儲存。",
-  "ReferencesEmpty": "還沒有參考照片。點擊「選擇你的參考照片」新增。"
+  "ReferencesEmpty": "還沒有參考照片。點擊「選擇你的參考照片」新增。",
+  "HomeDisplaysTitle": "顯示器",
+  "HomeToolsTitle": "工具",
+  "HomeNoDisplays": "未偵測到顯示器。連接顯示器後重新整理。"
 }

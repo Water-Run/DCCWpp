@@ -262,6 +262,8 @@
   "GamutCoverage": "Gamut coverage",
   "GamutCoverageHint": "Coverage is the shared area over the reference area. The area ratio is the display area over the reference area.",
   "CoverageAreaFormat": "Area {0}",
+  "Coverage": "Coverage",
+  "AreaRatio": "Area ratio",
   "WhitePoint": "White point",
   "ColorTemperature": "Color temperature",
   "Duv": "Duv",
@@ -351,5 +353,8 @@
   "SettingsCardDescription": "Language, start with Windows and display bindings.",
   "TileCoverageFormat": "{0} coverage",
   "PresetsEmpty": "No presets yet. Import one, or finish a calibration and save it.",
-  "ReferencesEmpty": "No reference photos yet. Choose your reference photos to add them here."
+  "ReferencesEmpty": "No reference photos yet. Choose your reference photos to add them here.",
+  "HomeDisplaysTitle": "Displays",
+  "HomeToolsTitle": "Tools",
+  "HomeNoDisplays": "No displays detected. Connect a display, then refresh."
 }
