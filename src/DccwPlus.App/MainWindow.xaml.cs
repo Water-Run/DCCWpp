@@ -24,13 +24,13 @@ public sealed partial class MainWindow : Window
     private SoftwareBitmap? _referenceBitmap;
     private bool _closed;
     private string _page = "home";
-    private static readonly Dictionary<string, (string Title, string Subtitle, string Glyph)> Pages = new()
+    private static readonly Dictionary<string, (string Title, string Subtitle)> Pages = new()
     {
-        ["calibration"] = ("CalibrationTitle", "CalibrationCardDescription", "\uE7F4"),
-        ["analysis"] = ("Analysis", "AnalysisSubtitle", "\uE790"),
-        ["presets"] = ("Presets", "PresetsSubtitle", "\uE8B7"),
-        ["references"] = ("References", "ReferenceMessage", "\uEB9F"),
-        ["settings"] = ("Settings", "SettingsCardDescription", "\uE713"),
+        ["calibration"] = ("CalibrationTitle", "CalibrationCardDescription"),
+        ["analysis"] = ("Analysis", "AnalysisSubtitle"),
+        ["presets"] = ("Presets", "PresetsSubtitle"),
+        ["references"] = ("References", "ReferenceMessage"),
+        ["settings"] = ("Settings", "SettingsCardDescription"),
     };
     private readonly StartupService _startup = new();
     private readonly CalibrationBindingService _bindings = new(DataPaths.DefaultRoot);
@@ -40,7 +40,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent(); Root.DataContext = Model; Title = "DCCW++";
-        SystemBackdrop = new MicaBackdrop(); ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBar);
+        // No backdrop: Mica would tint the window with the desktop wallpaper, and this interface stays neutral on purpose.
+        ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBar);
         DisplayWindowPlacement.SizeInitialWindow(this, new(1180, 940));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "App.ico"));
         Workspace.Initialize(Model, this);
@@ -70,7 +71,7 @@ public sealed partial class MainWindow : Window
     }
 
     // One page at a time. The launch page lists the capabilities; every other page is a drill-down with a back button.
-    private void ShowPage(string page)
+    private void ShowPage(string page, string? displayId = null)
     {
         if (page != "home" && !Pages.ContainsKey(page)) page = "home";
         bool changed = page != _page;
@@ -90,7 +91,7 @@ public sealed partial class MainWindow : Window
         SettingsPanel.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         Analysis.Visibility = page == "analysis" ? Visibility.Visible : Visibility.Collapsed;
         Workspace.SetCalibrationPageVisible(page == "calibration");
-        if (page == "analysis") Analysis.Refresh();
+        if (page == "analysis") Analysis.Refresh(displayId);
         if (home) Home.Refresh();
         UpdatePageHeader();
         UpdateBackgroundPreview();
@@ -101,16 +102,22 @@ public sealed partial class MainWindow : Window
             _ = RefreshStartupAsync();
         }
         if (page == "presets") UpdatePresetSelection();
-        if (changed && !home)
+        if (changed)
         {
-            Motion.Entrance(PageHeader, 0, 10f);
-            Motion.Entrance(PageBody, 70, 18f);
+            // Drilling in enters from the right; going back enters from the left. Both ride the expo-out curve.
+            if (home) Motion.Enter(Home, 0, -18f, 0f, Motion.Short);
+            else
+            {
+                Motion.Enter(PageHeader, 0, 22f, 0f, Motion.Medium);
+                Motion.Enter(PageBody, 40, 28f, 0f, Motion.Medium);
+            }
         }
         if (changed) FocusPage();
     }
 
     // The clicked card or back button collapses with the focus still on it, and focus would land on the title-bar home button
-    // with its tooltip over the page header. Parking focus on the page's scroll region keeps the next Tab on the new page.
+    // with its tooltip over the page header. Parking focus on the page's scroll region keeps the next Tab on the new page;
+    // the scroll regions hide their focus rectangle, which would otherwise frame the whole page.
     private void FocusPage()
     {
         if (_page == "calibration") Workspace.FocusContent();
@@ -119,19 +126,18 @@ public sealed partial class MainWindow : Window
     }
 
     // An explicit width keeps the header and the scrolling body on the same column at every window size.
-    private void PageHostSizeChanged(object sender, SizeChangedEventArgs e) => PageColumn.Width = Math.Min(e.NewSize.Width, 1164);
+    private void PageHostSizeChanged(object sender, SizeChangedEventArgs e) => PageColumn.Width = Math.Min(e.NewSize.Width, 1120);
 
     private void UpdatePageHeader()
     {
         if (_page == "home") return;
-        var (title, subtitle, glyph) = Pages[_page];
+        var (title, subtitle) = Pages[_page];
         PageTitle.Text = Model.Text[title];
         PageSubtitle.Text = Model.Text[subtitle];
-        PageGlyph.Glyph = glyph;
         CrumbTitle.Text = Model.Text[title];
     }
 
-    private void HomeNavigated(string page) => ShowPage(page);
+    private void HomeNavigated(string page, string? displayId) => ShowPage(page, displayId);
 
     private void BackClicked(object sender, RoutedEventArgs e) => ShowPage("home");
 
@@ -357,8 +363,13 @@ public sealed partial class MainWindow : Window
         ReferencePlacementWarning.IsOpen = false;
         Workspace.OpenReferencePhoto(image, file.Name, ReferenceFullScreenButton);
     }
-    private void UpdateReferencePhotoAction() =>
-        ReferenceFullScreenButton.IsEnabled = ReferencePhoto.Source is not null && Workspace.CanOpenReferencePhoto;
+    private void UpdateReferencePhotoAction()
+    {
+        bool hasPhoto = ReferencePhoto.Source is not null;
+        // The frame only exists while a photo is loaded; an empty frame would read as a stray bar under the empty state.
+        ReferencePhotoFrame.Visibility = hasPhoto ? Visibility.Visible : Visibility.Collapsed;
+        ReferenceFullScreenButton.IsEnabled = hasPhoto && Workspace.CanOpenReferencePhoto;
+    }
     private async void LanguageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_updatingLanguage || LanguagePicker.SelectedItem is not LanguageOption item || item.Code == Model.Text.Language) return;

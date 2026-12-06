@@ -1,25 +1,44 @@
 <UserControl x:Class="DccwPlus.App.HomeView"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ScrollViewer x:Name="Scroller" IsTabStop="True" HorizontalScrollBarVisibility="Disabled" Padding="40,8,40,40">
-    <StackPanel x:Name="Root" Spacing="28" MaxWidth="1180" HorizontalAlignment="Center">
-      <StackPanel x:Name="Hero" Spacing="16" Margin="0,28,0,0">
-        <StackPanel Orientation="Horizontal" Spacing="20">
-          <Border Width="72" Height="72" CornerRadius="20" Background="{StaticResource AccentTintBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <Image Source="Assets/Square44x44Logo.png" Width="46" Height="46" />
-          </Border>
-          <StackPanel Spacing="2" VerticalAlignment="Center">
-            <TextBlock Text="DCCW++" FontSize="48" FontWeight="SemiBold" Foreground="{StaticResource BrandGradient}" />
-            <TextBlock Text="{Binding Text[HomeTagline]}" Style="{ThemeResource SubtitleTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-          </StackPanel>
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+  <ScrollViewer x:Name="Scroller" IsTabStop="True" HorizontalScrollBarVisibility="Disabled" Padding="40,20,40,48"
+                FocusVisualPrimaryThickness="0" FocusVisualSecondaryThickness="0">
+    <StackPanel x:Name="Root" Spacing="36">
+      <Grid x:Name="Masthead" ColumnSpacing="16">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <Image Source="Assets/Square44x44Logo.png" Width="40" Height="40" VerticalAlignment="Top" Margin="0,3,0,0" />
+        <StackPanel Grid.Column="1" Spacing="6">
+          <TextBlock Text="DCCW++" Style="{StaticResource DisplayTitle}" />
+          <TextBlock Text="{Binding Text[HomeTagline]}" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSecondaryBrush}" />
         </StackPanel>
-        <StackPanel x:Name="StatusRow" Orientation="Horizontal" Spacing="8" />
+        <TextBlock Grid.Column="2" Text="0.2 · GPL-3.0-only" Style="{StaticResource Eyebrow}" VerticalAlignment="Bottom" />
+      </Grid>
+
+      <StackPanel x:Name="DisplaysSection" Spacing="14">
+        <Grid x:Name="DisplaysHeader" ColumnSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Text[HomeDisplaysTitle]}" Style="{StaticResource Eyebrow}" />
+          <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+        </Grid>
+        <ItemsControl x:Name="DisplayStrip">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><controls:ItemsWrapGrid Orientation="Horizontal" ItemWidth="342" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
+        <TextBlock x:Name="DisplaysEmpty" Style="{StaticResource CaptionText}" Visibility="Collapsed" />
       </StackPanel>
-      <ContentControl x:Name="Entries" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-      <TextBlock Text="DCCW++ 0.2 · GPL-3.0-only" Style="{ThemeResource CaptionTextBlockStyle}"
-                 Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+
+      <StackPanel x:Name="ToolsSection" Spacing="14">
+        <Grid x:Name="ToolsHeader" ColumnSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Text[HomeToolsTitle]}" Style="{StaticResource Eyebrow}" />
+          <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+        </Grid>
+        <Border Style="{StaticResource Panel}" Padding="6">
+          <ItemsControl x:Name="ToolList" />
+        </Border>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

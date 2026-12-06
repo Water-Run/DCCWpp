@@ -5,122 +5,125 @@
  xmlns:local="using:DccwPlus.App">
   <UserControl.Resources>
     <ItemsPanelTemplate x:Key="WrapItemsPanel"><ItemsWrapGrid Orientation="Horizontal" /></ItemsPanelTemplate>
-    <ItemsPanelTemplate x:Key="LegendItemsPanel"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="128" /></ItemsPanelTemplate>
+    <ItemsPanelTemplate x:Key="LegendItemsPanel"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="168" /></ItemsPanelTemplate>
   </UserControl.Resources>
-  <StackPanel Spacing="20">
+  <StackPanel Spacing="24">
     <VisualStateManager.VisualStateGroups>
       <VisualStateGroup>
         <VisualState x:Name="WideLayout">
           <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="1000" /></VisualState.StateTriggers>
           <VisualState.Setters>
-            <Setter Target="DiagramCard.(Grid.Column)" Value="0" />
-            <Setter Target="DiagramCard.(Grid.Row)" Value="0" />
+            <Setter Target="DiagramSection.(Grid.Column)" Value="0" />
+            <Setter Target="DiagramSection.(Grid.Row)" Value="0" />
             <Setter Target="MetricsPanel.(Grid.Column)" Value="1" />
             <Setter Target="MetricsPanel.(Grid.Row)" Value="0" />
-            <Setter Target="MetricsPanel.MinWidth" Value="440" />
-            <Setter Target="PrimariesCard.(Grid.Column)" Value="0" />
-            <Setter Target="PrimariesCard.(Grid.ColumnSpan)" Value="2" />
-            <Setter Target="PrimariesCard.(Grid.Row)" Value="1" />
+            <Setter Target="MetricsPanel.MinWidth" Value="420" />
+            <Setter Target="MetricsPanel.MaxWidth" Value="480" />
+            <Setter Target="PrimariesSection.(Grid.Column)" Value="0" />
+            <Setter Target="PrimariesSection.(Grid.ColumnSpan)" Value="2" />
+            <Setter Target="PrimariesSection.(Grid.Row)" Value="1" />
             <Setter Target="Details.(Grid.Row)" Value="2" />
             <Setter Target="Details.(Grid.ColumnSpan)" Value="2" />
-            <Setter Target="IccCard.(Grid.Column)" Value="1" />
-            <Setter Target="IccCard.(Grid.Row)" Value="0" />
+            <Setter Target="IccPanel.(Grid.Column)" Value="1" />
+            <Setter Target="IccPanel.(Grid.Row)" Value="0" />
           </VisualState.Setters>
         </VisualState>
         <VisualState x:Name="NarrowLayout">
           <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0" /></VisualState.StateTriggers>
           <VisualState.Setters>
-            <Setter Target="DiagramCard.(Grid.Column)" Value="0" />
-            <Setter Target="DiagramCard.(Grid.Row)" Value="0" />
+            <Setter Target="DiagramSection.(Grid.Column)" Value="0" />
+            <Setter Target="DiagramSection.(Grid.Row)" Value="0" />
             <Setter Target="MetricsPanel.(Grid.Column)" Value="0" />
             <Setter Target="MetricsPanel.(Grid.Row)" Value="1" />
             <Setter Target="MetricsPanel.MinWidth" Value="0" />
             <Setter Target="MetricsPanel.MaxWidth" Value="4000" />
-            <Setter Target="PrimariesCard.(Grid.Column)" Value="0" />
-            <Setter Target="PrimariesCard.(Grid.ColumnSpan)" Value="1" />
-            <Setter Target="PrimariesCard.(Grid.Row)" Value="2" />
+            <Setter Target="PrimariesSection.(Grid.Column)" Value="0" />
+            <Setter Target="PrimariesSection.(Grid.ColumnSpan)" Value="1" />
+            <Setter Target="PrimariesSection.(Grid.Row)" Value="2" />
             <Setter Target="Details.(Grid.Row)" Value="3" />
             <Setter Target="Details.(Grid.ColumnSpan)" Value="1" />
-            <Setter Target="IccCard.(Grid.Column)" Value="0" />
-            <Setter Target="IccCard.(Grid.Row)" Value="1" />
+            <Setter Target="IccPanel.(Grid.Column)" Value="0" />
+            <Setter Target="IccPanel.(Grid.Row)" Value="1" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
 
-    <Border Style="{StaticResource Card}" Padding="16">
-      <Grid ColumnSpacing="12">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <ComboBox x:Name="DisplayPicker" Header="{Binding Text[Display]}" HorizontalAlignment="Stretch"
-                  SelectionChanged="DisplayChanged" AutomationProperties.Name="{Binding Text[Display]}">
-          <ComboBox.ItemTemplate><DataTemplate>
-            <StackPanel Spacing="2">
-              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding Details}" Style="{ThemeResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </DataTemplate></ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button x:Name="RefreshButton" Grid.Column="1" Content="{Binding Text[Refresh]}" Click="RefreshClicked" VerticalAlignment="Bottom" />
-      </Grid>
-    </Border>
+    <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <ComboBox x:Name="DisplayPicker" HorizontalAlignment="Stretch" SelectionChanged="DisplayChanged"
+                AutomationProperties.Name="{Binding Text[Display]}">
+        <ComboBox.ItemTemplate><DataTemplate>
+          <StackPanel Spacing="1">
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Details}" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button x:Name="RefreshButton" Grid.Column="1" Content="{Binding Text[Refresh]}" Click="RefreshClicked" />
+    </Grid>
 
-    <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
-             Title="{Binding Text[AnalysisBasisTitle]}" Message="{Binding Text[AnalysisBasis]}" />
-    <TextBlock x:Name="EmptyText" Text="{Binding Text[AnalysisNoDisplays]}" Visibility="Collapsed" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" Spacing="10">
+      <FontIcon Glyph="&#xE946;" FontSize="14" Foreground="{StaticResource InkTertiaryBrush}" VerticalAlignment="Top" Margin="0,1,0,0" />
+      <TextBlock Text="{Binding Text[AnalysisBasis]}" Style="{StaticResource CaptionText}" MaxWidth="920" />
+    </StackPanel>
+
+    <TextBlock x:Name="EmptyText" Text="{Binding Text[AnalysisNoDisplays]}" Style="{StaticResource CaptionText}" Visibility="Collapsed" />
     <InfoBar x:Name="FailureBar" Severity="Error" IsOpen="False" IsClosable="False" />
 
-    <StackPanel x:Name="AnalysisContent" Spacing="20" Visibility="Collapsed">
-      <Grid x:Name="Tiles" ColumnSpacing="12" RowSpacing="12" SizeChanged="TilesSizeChanged" />
-      <Grid x:Name="Body" RowSpacing="20" ColumnSpacing="20">
+    <StackPanel x:Name="AnalysisContent" Spacing="28" Visibility="Collapsed">
+      <Grid x:Name="Tiles" ColumnSpacing="0" RowSpacing="20" SizeChanged="TilesSizeChanged" />
+
+      <Grid x:Name="Body" RowSpacing="32" ColumnSpacing="32">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <Border x:Name="DiagramCard" Style="{StaticResource Card}" VerticalAlignment="Top">
-          <StackPanel Spacing="12">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-              <Border Style="{StaticResource IconTile}">
-                <FontIcon Glyph="&#xE790;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-              </Border>
-              <TextBlock Text="{Binding Text[DiagramTitle]}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
-            </StackPanel>
-            <local:ChromaticityDiagram x:Name="Diagram" MaxHeight="760" AutomationProperties.Name="{Binding Text[DiagramTitle]}" />
-            <ItemsControl x:Name="Legend" ItemsPanel="{StaticResource LegendItemsPanel}" />
-            <TextBlock Text="{Binding Text[DiagramHint]}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
-        <StackPanel x:Name="MetricsPanel" Grid.Column="1" MinWidth="440" MaxWidth="480" Spacing="20" VerticalAlignment="Top">
-          <Border Style="{StaticResource Card}">
-            <StackPanel Spacing="12">
-              <TextBlock Text="{Binding Text[GamutCoverage]}" Style="{StaticResource SectionTitle}" />
-              <TextBlock Text="{Binding Text[GamutCoverageHint]}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap" />
-              <Grid x:Name="CoverageTable" ColumnSpacing="12" RowSpacing="6">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="92" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
-              </Grid>
-            </StackPanel>
-          </Border>
-          <Border Style="{StaticResource Card}">
-            <StackPanel Spacing="12">
-              <TextBlock Text="{Binding Text[WhitePoint]}" Style="{StaticResource SectionTitle}" />
-              <Grid x:Name="WhiteTable" ColumnSpacing="14" RowSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-              </Grid>
-            </StackPanel>
-          </Border>
+
+        <StackPanel x:Name="DiagramSection" Spacing="12">
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Text[DiagramTitle]}" Style="{StaticResource Eyebrow}" />
+            <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+          </Grid>
+          <local:ChromaticityDiagram x:Name="Diagram" MaxHeight="700" AutomationProperties.Name="{Binding Text[DiagramTitle]}" />
+          <ItemsControl x:Name="Legend" ItemsPanel="{StaticResource LegendItemsPanel}" />
+          <TextBlock Text="{Binding Text[DiagramHint]}" Style="{StaticResource CaptionText}" />
         </StackPanel>
-        <Border x:Name="PrimariesCard" Style="{StaticResource Card}">
+
+        <StackPanel x:Name="MetricsPanel" MinWidth="420" MaxWidth="480" Spacing="28" VerticalAlignment="Top">
           <StackPanel Spacing="12">
-            <TextBlock Text="{Binding Text[Primaries]}" Style="{StaticResource SectionTitle}" />
-            <Grid x:Name="PrimaryTiles" ColumnSpacing="12" RowSpacing="12" SizeChanged="PrimaryTilesSizeChanged" />
-            <TextBlock x:Name="PrimaryArea" Style="{StaticResource DetailLabel}" TextWrapping="Wrap" />
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Text[GamutCoverage]}" Style="{StaticResource Eyebrow}" />
+              <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+            </Grid>
+            <Grid x:Name="CoverageTable" ColumnSpacing="12" RowSpacing="10" />
+            <TextBlock Text="{Binding Text[GamutCoverageHint]}" Style="{StaticResource CaptionText}" />
           </StackPanel>
-        </Border>
-        <Grid x:Name="Details" Grid.Row="2" Grid.ColumnSpan="2" ColumnSpacing="20" RowSpacing="20">
+          <StackPanel Spacing="12">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Text[WhitePoint]}" Style="{StaticResource Eyebrow}" />
+              <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+            </Grid>
+            <Grid x:Name="WhiteTable" ColumnSpacing="14" RowSpacing="0" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="PrimariesSection" Spacing="12">
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Text[Primaries]}" Style="{StaticResource Eyebrow}" />
+            <Border Grid.Column="1" Style="{StaticResource Hairline}" />
+          </Grid>
+          <Grid x:Name="PrimaryTiles" ColumnSpacing="0" RowSpacing="0" SizeChanged="PrimaryTilesSizeChanged" />
+          <TextBlock x:Name="PrimaryArea" Style="{StaticResource CaptionText}" />
+        </StackPanel>
+
+        <Grid x:Name="Details" ColumnSpacing="32" RowSpacing="28">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-          <Border x:Name="EdidCard" Style="{StaticResource Card}">
-            <StackPanel x:Name="EdidPanel" Spacing="8" />
-          </Border>
-          <Border x:Name="IccCard" Grid.Column="1" Style="{StaticResource Card}">
-            <StackPanel x:Name="IccPanel" Spacing="8" />
-          </Border>
+          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+          <StackPanel x:Name="EdidPanel" Spacing="0" />
+          <StackPanel x:Name="IccPanel" Grid.Column="1" Spacing="0" />
         </Grid>
       </Grid>
     </StackPanel>

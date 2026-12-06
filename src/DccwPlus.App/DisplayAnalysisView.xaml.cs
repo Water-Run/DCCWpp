@@ -12,17 +12,21 @@ using Windows.UI;
 
 namespace DccwPlus.App;
 
-// Read-only display color analysis. Every figure is a value the monitor EDID or the selected ICC profile declares.
+// Read-only display colour analysis, laid out as an instrument read-out: a headline strip, the diagram, the two
+// tables a calibrator compares, then the declared detail. Every figure is a value the monitor EDID or the selected
+// ICC profile declares; nothing here is measured.
 public sealed partial class DisplayAnalysisView : UserControl
 {
-    private static readonly Color EdidColor = Color.FromArgb(255, 255, 180, 84);
-    private static readonly Color IccColor = Color.FromArgb(255, 63, 216, 224);
-    private static readonly Color RedDot = Color.FromArgb(255, 255, 99, 99);
-    private static readonly Color GreenDot = Color.FromArgb(255, 84, 214, 132);
-    private static readonly Color BlueDot = Color.FromArgb(255, 96, 150, 255);
-    private static readonly Color WhiteDot = Color.FromArgb(255, 240, 240, 240);
+    private static readonly Color EdidColor = Color.FromArgb(255, 240, 166, 58);
+    private static readonly Color IccColor = Color.FromArgb(255, 79, 168, 245);
+    private static readonly Color ReferenceColor = Color.FromArgb(150, 255, 255, 255);
+    private static readonly Color RedDot = Color.FromArgb(255, 255, 107, 107);
+    private static readonly Color GreenDot = Color.FromArgb(255, 95, 214, 138);
+    private static readonly Color BlueDot = Color.FromArgb(255, 91, 155, 255);
+    private static readonly Color WhiteDot = Color.FromArgb(255, 242, 242, 242);
     private readonly WindowsDisplayAnalysis _analysis = new();
     private DisplayColorAnalysis? _current;
+    private string? _selectedId;
     private bool _updating;
     private int _tileColumns = 4;
     private FrameworkElement[] _primaryCells = [];
@@ -35,16 +39,17 @@ public sealed partial class DisplayAnalysisView : UserControl
         Loaded += (_, _) => Refresh();
     }
 
-    public void Refresh()
+    public void Refresh(string? displayId = null)
     {
         if (Text is not { } text) return;
-        string? selectedId = (DisplayPicker.SelectedItem as DisplayOption)?.Display.Id;
-        var options = new WindowsDisplayService().Enumerate().Select(display => new DisplayOption(display, Describe(display, text))).ToArray();
+        if (displayId is not null) _selectedId = displayId;
+        var options = new WindowsDisplayService().Enumerate().Select(display => new DisplayOption(display, DisplayText.Describe(display, text))).ToArray();
         _updating = true;
         try
         {
             DisplayPicker.ItemsSource = options;
-            DisplayPicker.SelectedItem = options.FirstOrDefault(option => option.Display.Id == selectedId) ?? options.FirstOrDefault();
+            DisplayPicker.SelectedItem = options.FirstOrDefault(option => option.Display.Id == _selectedId) ?? options.FirstOrDefault();
+            _selectedId = (DisplayPicker.SelectedItem as DisplayOption)?.Display.Id;
         }
         finally { _updating = false; }
         Show();
@@ -53,24 +58,25 @@ public sealed partial class DisplayAnalysisView : UserControl
     public void UpdateLanguage()
     {
         if (Text is not { } text) return;
-        string? selectedId = (DisplayPicker.SelectedItem as DisplayOption)?.Display.Id;
         if (DisplayPicker.ItemsSource is DisplayOption[] options)
         {
-            var described = options.Select(option => option with { Details = Describe(option.Display, text) }).ToArray();
+            var described = options.Select(option => option with { Details = DisplayText.Describe(option.Display, text) }).ToArray();
             _updating = true;
             try
             {
                 DisplayPicker.ItemsSource = described;
-                DisplayPicker.SelectedItem = described.FirstOrDefault(option => option.Display.Id == selectedId) ?? described.FirstOrDefault();
+                DisplayPicker.SelectedItem = described.FirstOrDefault(option => option.Display.Id == _selectedId) ?? described.FirstOrDefault();
             }
             finally { _updating = false; }
         }
-        if (_current is { } analysis && Visibility == Microsoft.UI.Xaml.Visibility.Visible) Render(analysis, text);
+        if (_current is { } analysis && Visibility == Visibility.Visible) Render(analysis, text);
     }
 
     private void DisplayChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_updating) Show();
+        if (_updating) return;
+        _selectedId = (DisplayPicker.SelectedItem as DisplayOption)?.Display.Id;
+        Show();
     }
 
     private void RefreshClicked(object sender, RoutedEventArgs e) => Refresh();
@@ -80,7 +86,7 @@ public sealed partial class DisplayAnalysisView : UserControl
         int columns = e.NewSize.Width >= 900 ? 4 : e.NewSize.Width >= 460 ? 2 : 1;
         if (columns == _tileColumns) return;
         _tileColumns = columns;
-        if (_current is { } analysis && Text is { } text && Visibility == Microsoft.UI.Xaml.Visibility.Visible)
+        if (_current is { } analysis && Text is { } text && Visibility == Visibility.Visible)
             BuildTiles(analysis.EdidGamut, analysis.ProfileGamut, text, CultureInfo.GetCultureInfo(text.EffectiveLanguage));
     }
 
@@ -112,7 +118,7 @@ public sealed partial class DisplayAnalysisView : UserControl
         EmptyText.Visibility = Visibility.Collapsed;
         AnalysisContent.Visibility = Visibility.Visible;
         // The tables and the diagram are drawn only while the page is on screen; navigating to it refreshes them.
-        if (Visibility == Microsoft.UI.Xaml.Visibility.Visible) Render(_current, text);
+        if (Visibility == Visibility.Visible) Render(_current, text);
     }
 
     private void Render(DisplayColorAnalysis analysis, LocalizationService text)
@@ -126,18 +132,18 @@ public sealed partial class DisplayAnalysisView : UserControl
         if (edid is not null)
         {
             gamuts.Add(DisplayGamut(edid.Primaries, EdidColor));
-            Legend.Items.Add(LegendEntry(EdidColor, false, text["SourceEdid"]));
+            Legend.Items.Add(LegendEntry(EdidColor, null, text["SourceEdid"], 2.5));
         }
         if (icc is not null)
         {
             gamuts.Add(DisplayGamut(icc.Primaries, IccColor));
-            Legend.Items.Add(LegendEntry(IccColor, false, text["SourceIcc"]));
+            Legend.Items.Add(LegendEntry(IccColor, null, text["SourceIcc"], 2.5));
         }
         foreach (var reference in ColorStandards.Gamuts)
         {
-            var color = ReferenceColor(reference.Id);
-            gamuts.Add(new DiagramGamut(reference.Primaries, color, Microsoft.UI.Colors.Transparent, 1.25, true, false));
-            Legend.Items.Add(LegendEntry(color, true, text["Standard_" + reference.Id]));
+            var dash = ReferenceDash(reference.Id);
+            gamuts.Add(new DiagramGamut(reference.Primaries, ReferenceColor, Microsoft.UI.Colors.Transparent, 1, dash, false));
+            Legend.Items.Add(LegendEntry(ReferenceColor, dash, text["Standard_" + reference.Id], 1.5));
         }
         Diagram.SetGamuts(gamuts);
 
@@ -149,7 +155,7 @@ public sealed partial class DisplayAnalysisView : UserControl
         BuildIcc(analysis, text, culture);
     }
 
-    // Headline figures: the profile Windows applies comes first, the panel EDID stands in when there is none.
+    // Headline strip: the profile Windows applies comes first, the panel EDID stands in when there is none.
     private void BuildTiles(GamutReport? edid, GamutReport? icc, LocalizationService text, CultureInfo culture)
     {
         var tiles = new FrameworkElement[]
@@ -181,17 +187,20 @@ public sealed partial class DisplayAnalysisView : UserControl
         var lead = profile ?? panel;
         var other = fromProfile ? panel : profile;
         string caption = string.Format(culture, text["TileCoverageFormat"], text["Standard_" + standard]);
-        string value = lead is { } entry ? entry.Coverage.ToString("P1", culture) : "—";
+        var value = new TextBlock { Style = Resource<Style>("StatValue") };
+        if (lead is { } entry) Motion.CountUp(value, entry.Coverage, "P1", culture);
+        else value.Text = "—";
         string secondary = text[fromProfile ? "SourceEdid" : "SourceIcc"] + " " + (other is { } second ? second.Coverage.ToString("P1", culture) : "—");
-        return Tile(caption, value, lead is null ? "" : text[fromProfile ? "SourceIcc" : "SourceEdid"], secondary,
-            Bar(lead?.Coverage ?? 0, Resource<Brush>(fromProfile ? "IccGradient" : "EdidGradient"), 120));
+        return Tile(caption, value, secondary, Bar(lead?.Coverage, fromProfile ? Resource<Brush>("IccSeriesBrush") : Resource<Brush>("EdidSeriesBrush"), 120));
     }
 
     private static FrameworkElement TemperatureTile(GamutReport? edid, GamutReport? icc, LocalizationService text, CultureInfo culture)
     {
         bool fromProfile = icc is not null;
         var white = (fromProfile ? icc : edid)?.White;
-        string value = white is { InRange: true } report ? string.Format(culture, text["UnitKelvin"], report.Kelvin.ToString("F0", culture)) : "—";
+        var value = new TextBlock { Style = Resource<Style>("StatValue") };
+        if (white is { InRange: true } report) Motion.CountUp(value, report.Kelvin, "F0", culture);
+        else value.Text = "—";
         string secondary = white is { InRange: true } duv
             ? text["Duv"] + " " + duv.Duv.ToString("+0.0000;-0.0000;0.0000", culture) : "—";
         var visual = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -200,70 +209,73 @@ public sealed partial class DisplayAnalysisView : UserControl
             var (r, g, b) = ColorMath.SrgbPreview(swatch.Chromaticity);
             visual.Children.Add(new Border
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new(6),
+                Width = 14,
+                Height = 14,
+                CornerRadius = new(3),
                 Background = new SolidColorBrush(Color.FromArgb(255, r, g, b)),
-                BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"),
+                BorderBrush = Resource<Brush>("HairlineStrongBrush"),
                 BorderThickness = new(1),
             });
-            visual.Children.Add(new TextBlock { Text = Format(swatch.Chromaticity), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            visual.Children.Add(new TextBlock { Text = Format(swatch.Chromaticity), Style = Resource<Style>("MonoValue"), VerticalAlignment = VerticalAlignment.Center });
         }
         else
         {
             visual.Children.Add(new TextBlock { Text = "—", Style = Resource<Style>("StatCaption") });
         }
-        return Tile(text["ColorTemperature"], value, white is null ? "" : text[fromProfile ? "SourceIcc" : "SourceEdid"], secondary, visual);
+        return Tile(text["ColorTemperature"], value, secondary, visual);
     }
 
-    private static FrameworkElement Tile(string caption, string value, string source, string secondary, FrameworkElement visual)
+    private static FrameworkElement Tile(string caption, TextBlock value, string secondary, FrameworkElement visual)
     {
-        var header = new Grid { ColumnSpacing = 8 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock { Text = caption, Style = Resource<Style>("StatCaption"), VerticalAlignment = VerticalAlignment.Center });
-        if (source.Length > 0)
-        {
-            var pill = new Border
-            {
-                Style = Resource<Style>("Pill"),
-                Padding = new(8, 2, 8, 3),
-                CornerRadius = new(10),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = source, FontSize = 11, Foreground = Resource<Brush>("TextFillColorSecondaryBrush") },
-            };
-            Grid.SetColumn(pill, 1);
-            header.Children.Add(pill);
-        }
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(header);
-        panel.Children.Add(new TextBlock { Text = value, Style = Resource<Style>("StatValue") });
+        panel.Children.Add(new TextBlock { Text = caption, Style = Resource<Style>("Eyebrow") });
+        panel.Children.Add(value);
         panel.Children.Add(visual);
-        panel.Children.Add(new TextBlock { Text = secondary, Style = Resource<Style>("StatCaption"), Foreground = Resource<Brush>("TextFillColorTertiaryBrush") });
-        return new Border { Style = Resource<Style>("Card"), Padding = new(16, 14, 16, 14), Child = panel };
+        panel.Children.Add(new TextBlock { Text = secondary, Style = Resource<Style>("StatCaption"), Foreground = Resource<Brush>("InkTertiaryBrush") });
+        var container = new Grid { Margin = new(0, 0, 20, 0) };
+        container.Children.Add(panel);
+        container.Children.Add(new Border
+        {
+            Background = Resource<Brush>("HairlineBrush"),
+            Width = 1,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new(0, 0, 0, 4),
+        });
+        return container;
     }
 
     private void BuildCoverage(GamutReport? edid, GamutReport? icc, LocalizationService text, CultureInfo culture)
     {
         Reset(CoverageTable);
-        AddRow(CoverageTable, Label(""), SeriesLegend(text), Label(""));
+        CoverageTable.ColumnDefinitions.Clear();
+        CoverageTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+        CoverageTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 72 });
+        CoverageTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+        CoverageTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 72 });
+        CoverageTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+
+        // Two header rows: a source owns a pair of columns, and the metric row says what each column holds.
+        int sources = CoverageTable.RowDefinitions.Count;
+        CoverageTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Put(CoverageTable, SeriesHeader(text["SourceEdid"], Resource<Brush>("EdidSeriesBrush")), sources, 1, 2);
+        Put(CoverageTable, SeriesHeader(text["SourceIcc"], Resource<Brush>("IccSeriesBrush")), sources, 3, 2);
+        AddRow(CoverageTable, Label(""), MetricHeader(text["Coverage"]), MetricHeader(text["AreaRatio"]), MetricHeader(text["Coverage"]), MetricHeader(text["AreaRatio"]));
+        int rule = CoverageTable.RowDefinitions.Count;
+        CoverageTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Put(CoverageTable, new Border { Style = Resource<Style>("Hairline") }, rule, 0, 5);
+
         int delay = 120;
         foreach (var reference in ColorStandards.Gamuts)
         {
             var panel = Find(edid, reference.Id);
             var profile = Find(icc, reference.Id);
-            int row = CoverageTable.RowDefinitions.Count;
-            CoverageTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            CoverageTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            CoverageTable.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
-            var name = new TextBlock { Text = text["Standard_" + reference.Id], FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetRow(name, row);
-            Grid.SetRowSpan(name, 2);
-            CoverageTable.Children.Add(name);
-            Put(CoverageTable, panel is null ? Blank() : Bar(panel.Coverage, Resource<Brush>("EdidGradient"), delay), row, 1);
-            Put(CoverageTable, CoverageValue(panel, text, culture), row, 2);
-            Put(CoverageTable, profile is null ? Blank() : Bar(profile.Coverage, Resource<Brush>("IccGradient"), delay + 70), row + 1, 1);
-            Put(CoverageTable, CoverageValue(profile, text, culture), row + 1, 2);
+            AddRow(CoverageTable,
+                new TextBlock { Text = text["Standard_" + reference.Id], FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap },
+                CoverageCell(panel, Resource<Brush>("EdidSeriesBrush"), culture, delay),
+                RatioCell(panel, culture),
+                CoverageCell(profile, Resource<Brush>("IccSeriesBrush"), culture, delay + 70),
+                RatioCell(profile, culture));
             delay += 80;
         }
     }
@@ -271,6 +283,10 @@ public sealed partial class DisplayAnalysisView : UserControl
     private void BuildWhite(GamutReport? edid, GamutReport? icc, LocalizationService text, CultureInfo culture)
     {
         Reset(WhiteTable);
+        WhiteTable.ColumnDefinitions.Clear();
+        WhiteTable.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        WhiteTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        WhiteTable.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         AddRow(WhiteTable, Label(""), Header(text["SourceEdid"]), Header(text["SourceIcc"]));
         AddRow(WhiteTable, Label(text["WhitePoint"]), Coordinate(edid?.Primaries.White, swatch: true), Coordinate(icc?.Primaries.White, swatch: true));
         AddRow(WhiteTable, Label(text["ColorTemperature"]), Temperature(edid?.White, text, culture), Temperature(icc?.White, text, culture));
@@ -279,7 +295,7 @@ public sealed partial class DisplayAnalysisView : UserControl
         AddRow(WhiteTable, Label(text["DeltaUvToD65"]), Distance(edid?.White, culture), Distance(icc?.White, culture));
     }
 
-    // One tile per channel: the swatch names the channel and each source gets its own line of coordinates.
+    // One column per channel: the dot names the channel and each source gets its own line of coordinates.
     private void BuildPrimaries(GamutReport? edid, GamutReport? icc, LocalizationService text, CultureInfo culture)
     {
         _primaryCells =
@@ -324,7 +340,7 @@ public sealed partial class DisplayAnalysisView : UserControl
     private void BuildEdid(EdidReport? edid, LocalizationService text, CultureInfo culture)
     {
         EdidPanel.Children.Clear();
-        EdidPanel.Children.Add(CardHeader("\uE7F4", text["EdidDetails"]));
+        EdidPanel.Children.Add(SectionHeader(text["EdidDetails"]));
         if (edid is null)
         {
             EdidPanel.Children.Add(Muted(text["NotReported"]));
@@ -367,7 +383,7 @@ public sealed partial class DisplayAnalysisView : UserControl
     private void BuildIcc(DisplayColorAnalysis analysis, LocalizationService text, CultureInfo culture)
     {
         IccPanel.Children.Clear();
-        IccPanel.Children.Add(CardHeader("\uE8B7", text["IccDetails"]));
+        IccPanel.Children.Add(SectionHeader(text["IccDetails"]));
         if (analysis.ProfileName is not { } name)
         {
             IccPanel.Children.Add(Muted(text["IccNone"]));
@@ -388,93 +404,89 @@ public sealed partial class DisplayAnalysisView : UserControl
             Detail(IccPanel, text["IccEffectiveGamma"], string.Create(culture, $"{red:F2} / {green:F2} / {blue:F2}"));
     }
 
-    private static string Describe(DisplayInfo display, LocalizationService text)
-    {
-        string mode = display.ColorState switch
-        {
-            "hdr" => "DisplayModeHdr",
-            "advanced-color" or "wcg" => "DisplayModeAdvanced",
-            "sdr" when CalibrationService.IsExplicitSdr(display) => "DisplayModeSdr",
-            _ => "DisplayModeUnknown"
-        };
-        string details = text[mode];
-        if (display.Width is int width && display.Height is int height) details += $" · {width} × {height}";
-        return details;
-    }
-
     private static DiagramGamut DisplayGamut(ColorPrimaries primaries, Color color) =>
-        new(primaries, color, Color.FromArgb(48, color.R, color.G, color.B), 2, false, true);
+        new(primaries, color, Color.FromArgb(30, color.R, color.G, color.B), 1.75, null, true);
 
-    private static Color ReferenceColor(string id) => id switch
+    // Reference gamuts share one neutral stroke and are told apart by their dash pattern.
+    private static double[]? ReferenceDash(string id) => id switch
     {
-        "srgb" => Color.FromArgb(235, 255, 255, 255),
-        "adobe-rgb" => Color.FromArgb(255, 255, 110, 130),
-        "dci-p3" => Color.FromArgb(255, 255, 196, 70),
-        "ntsc" => Color.FromArgb(255, 130, 220, 120),
-        _ => Color.FromArgb(255, 196, 140, 255)
+        "srgb" => null,
+        "adobe-rgb" => [5, 3],
+        "dci-p3" => [9, 3],
+        "ntsc" => [2, 2],
+        _ => [9, 3, 2, 3],
     };
 
     private static GamutCoverage? Find(GamutReport? report, string standard) =>
         report?.Coverage.FirstOrDefault(entry => entry.Standard == standard);
 
     // A track with a fill that grows from the left. Star columns size the fill, so no layout pass is needed to measure it.
-    private static FrameworkElement Bar(double fraction, Brush fill, int delayMs)
+    private static FrameworkElement Bar(double? fraction, Brush fill, int delayMs)
     {
-        double clamped = Math.Clamp(fraction, 0, 1);
-        var bar = new Border { CornerRadius = new(3), Background = fill, Margin = new(0, 0, 2, 0) };
+        if (fraction is not { } value)
+            return new TextBlock { Text = "—", Style = Resource<Style>("DetailValue"), Foreground = Resource<Brush>("InkTertiaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+        double clamped = Math.Clamp(value, 0, 1);
+        var bar = new Border { CornerRadius = new(2), Background = fill };
         Grid.SetColumn(bar, 0);
-        var track = new Grid { Height = 6 };
+        var track = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(clamped, 0.0001), GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - clamped, 0.0001), GridUnitType.Star) });
         track.Children.Add(bar);
-        var container = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center };
-        container.Children.Add(new Border { CornerRadius = new(3), Background = Resource<Brush>("SubtleFillColorSecondaryBrush") });
+        var container = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center };
+        container.Children.Add(new Border { CornerRadius = new(2), Background = Resource<Brush>("SurfaceRaisedBrush") });
         container.Children.Add(track);
-        bar.Loaded += (_, _) => Motion.Grow(bar, 520, delayMs);
+        bar.Loaded += (_, _) => Motion.Grow(bar, Motion.Medium, delayMs);
         return container;
     }
 
-    private static FrameworkElement CoverageValue(GamutCoverage? entry, LocalizationService text, CultureInfo culture)
+    // Coverage reads as a number over the bar it measures, so the bar grows in without claiming a column of its own.
+    private static FrameworkElement CoverageCell(GamutCoverage? entry, Brush fill, CultureInfo culture, int delayMs)
     {
-        if (entry is null) return Muted("—");
-        var panel = new StackPanel { Spacing = 0 };
-        panel.Children.Add(new TextBlock { Text = entry.Coverage.ToString("P1", culture), FontWeight = FontWeights.SemiBold, FontSize = 13, TextAlignment = TextAlignment.Right });
-        panel.Children.Add(new TextBlock
-        {
-            Text = string.Format(culture, text["CoverageAreaFormat"], entry.AreaRatio.ToString("P0", culture)),
-            FontSize = 11,
-            TextAlignment = TextAlignment.Right,
-            Foreground = Resource<Brush>("TextFillColorTertiaryBrush"),
-        });
+        if (entry is null) return Right(Muted("—"));
+        var value = new TextBlock { Style = Resource<Style>("MonoValue"), TextAlignment = TextAlignment.Right };
+        Motion.CountUp(value, entry.Coverage, "P1", culture, Motion.Long, delayMs);
+        var panel = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(value);
+        panel.Children.Add(Bar(entry.Coverage, fill, delayMs));
         return panel;
+    }
+
+    private static FrameworkElement RatioCell(GamutCoverage? entry, CultureInfo culture) =>
+        entry is null ? Right(Muted("—")) : Right(Mono(entry.AreaRatio.ToString("P0", culture)));
+
+    private static TextBlock Right(TextBlock block)
+    {
+        block.TextAlignment = TextAlignment.Right;
+        block.VerticalAlignment = VerticalAlignment.Center;
+        return block;
     }
 
     private static FrameworkElement Coordinate(Chromaticity? value, bool swatch = false)
     {
         if (value is not { } chromaticity) return Muted("—");
-        if (!swatch) return Value(Format(chromaticity));
+        if (!swatch) return Mono(Format(chromaticity));
         var (r, g, b) = ColorMath.SrgbPreview(chromaticity);
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         panel.Children.Add(new Border
         {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new(5),
+            Width = 14,
+            Height = 14,
+            CornerRadius = new(3),
             Background = new SolidColorBrush(Color.FromArgb(255, r, g, b)),
-            BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"),
+            BorderBrush = Resource<Brush>("HairlineStrongBrush"),
             BorderThickness = new(1),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        panel.Children.Add(Value(Format(chromaticity)));
+        panel.Children.Add(Mono(Format(chromaticity)));
         return panel;
     }
 
     private static FrameworkElement Temperature(WhitePointReport? white, LocalizationService text, CultureInfo culture) => white is { InRange: true }
-        ? Value(string.Format(culture, text["UnitKelvin"], white.Kelvin.ToString("F0", culture))) : Muted("—");
+        ? Mono(string.Format(culture, text["UnitKelvin"], white.Kelvin.ToString("F0", culture))) : Muted("—");
     private static FrameworkElement Duv(WhitePointReport? white, CultureInfo culture) => white is { InRange: true }
-        ? Value(white.Duv.ToString("+0.0000;-0.0000;0.0000", culture)) : Muted("—");
+        ? Mono(white.Duv.ToString("+0.0000;-0.0000;0.0000", culture)) : Muted("—");
     private static FrameworkElement Distance(WhitePointReport? white, CultureInfo culture) =>
-        white is null ? Muted("—") : Value(white.DeltaUvToD65.ToString("F4", culture));
+        white is null ? Muted("—") : Mono(white.DeltaUvToD65.ToString("F4", culture));
     private static FrameworkElement Cell(string? value) => value is null ? Muted("—") : Value(value);
 
     private static string Format(Chromaticity chromaticity) => string.Create(CultureInfo.InvariantCulture, $"({chromaticity.X:F4}, {chromaticity.Y:F4})");
@@ -482,76 +494,89 @@ public sealed partial class DisplayAnalysisView : UserControl
         string.Format(culture, text["UnitNits"], value.ToString(value >= 10 ? "F0" : "F2", culture));
     private static string Flag(string id, LocalizationService text) => text["Flag_" + id] is { } name && name != "Flag_" + id ? name : id;
 
-    private static StackPanel LegendEntry(Color color, bool dashed, string label)
+    private static StackPanel LegendEntry(Color color, double[]? dash, string label, double thickness)
     {
-        var swatch = new Grid { Width = 22, Height = 8, VerticalAlignment = VerticalAlignment.Center };
-        var line = new Line { X1 = 0, Y1 = 4, X2 = 22, Y2 = 4, Stroke = new SolidColorBrush(color), StrokeThickness = dashed ? 2 : 3 };
-        if (dashed) line.StrokeDashArray = new DoubleCollection { 4, 3 };
-        swatch.Children.Add(line);
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(0, 0, 16, 6) };
-        panel.Children.Add(swatch);
-        panel.Children.Add(new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-        return panel;
-    }
-
-    private static StackPanel SeriesLegend(LocalizationService text)
-    {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        panel.Children.Add(Series(text["SourceEdid"], Resource<Brush>("EdidSeriesBrush")));
-        panel.Children.Add(Series(text["SourceIcc"], Resource<Brush>("IccSeriesBrush")));
-        return panel;
-
-        static StackPanel Series(string label, Brush brush)
+        var swatch = new Grid { Width = 26, Height = 8, VerticalAlignment = VerticalAlignment.Center };
+        var line = new Line { X1 = 0, Y1 = 4, X2 = 26, Y2 = 4, Stroke = new SolidColorBrush(color), StrokeThickness = thickness };
+        if (dash is { Length: > 0 })
         {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            item.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            return item;
+            var pattern = new DoubleCollection();
+            foreach (var value in dash) pattern.Add(value);
+            line.StrokeDashArray = pattern;
         }
+        swatch.Children.Add(line);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new(0, 0, 16, 8) };
+        panel.Children.Add(swatch);
+        panel.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Resource<Brush>("InkSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+        return panel;
     }
+
+    private static FrameworkElement SeriesHeader(string label, Brush brush)
+    {
+        var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(0, 0, 0, 2) };
+        item.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
+        item.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Resource<Brush>("InkSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+        return item;
+    }
+
+    private static FrameworkElement MetricHeader(string label) => new TextBlock
+    {
+        Text = label,
+        FontSize = 11,
+        Foreground = Resource<Brush>("InkTertiaryBrush"),
+        TextAlignment = TextAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 
     private static FrameworkElement PrimaryTile(string name, Color dot, LocalizationService text, Chromaticity? edid, Chromaticity? icc)
     {
-        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 4 };
+        var grid = new Grid { ColumnSpacing = 12, RowSpacing = 6, Margin = new(0, 0, 20, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new(0, 0, 0, 4) };
         header.Children.Add(new Ellipse
         {
-            Width = 9,
-            Height = 9,
+            Width = 8,
+            Height = 8,
             Fill = new SolidColorBrush(dot),
-            Stroke = Resource<Brush>("CardStrokeColorDefaultBrush"),
+            Stroke = Resource<Brush>("HairlineStrongBrush"),
             StrokeThickness = 1,
             VerticalAlignment = VerticalAlignment.Center,
         });
         header.Children.Add(new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumnSpan(header, 2);
+        Grid.SetRow(header, 0);
         grid.Children.Add(header);
-        AddRow(grid, Label(text["SourceEdid"]), Coordinate(edid));
-        AddRow(grid, Label(text["SourceIcc"]), Coordinate(icc));
-        return new Border
-        {
-            Background = Resource<Brush>("CardBackgroundFillColorSecondaryBrush"),
-            BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new(1),
-            CornerRadius = new(10),
-            Padding = new(14, 12, 14, 12),
-            Child = grid,
-        };
+        var edidLabel = Label(text["SourceEdid"]);
+        Grid.SetRow(edidLabel, 1);
+        grid.Children.Add(edidLabel);
+        var edidValue = Coordinate(edid);
+        Grid.SetRow(edidValue, 1);
+        Grid.SetColumn(edidValue, 1);
+        grid.Children.Add(edidValue);
+        var iccLabel = Label(text["SourceIcc"]);
+        Grid.SetRow(iccLabel, 2);
+        grid.Children.Add(iccLabel);
+        var iccValue = Coordinate(icc);
+        Grid.SetRow(iccValue, 2);
+        Grid.SetColumn(iccValue, 1);
+        grid.Children.Add(iccValue);
+        return grid;
     }
 
-    private static FrameworkElement CardHeader(string glyph, string title)
+    private static FrameworkElement SectionHeader(string title)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new(0, 0, 0, 6) };
-        panel.Children.Add(new Border
-        {
-            Style = Resource<Style>("IconTile"),
-            Child = new FontIcon { Glyph = glyph, FontSize = 18, Foreground = Resource<Brush>("AccentFillColorDefaultBrush") },
-        });
-        panel.Children.Add(new TextBlock { Text = title, Style = Resource<Style>("SectionTitle"), VerticalAlignment = VerticalAlignment.Center });
-        return panel;
+        var grid = new Grid { ColumnSpacing = 12, Margin = new(0, 0, 0, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(new TextBlock { Text = title, Style = Resource<Style>("Eyebrow") });
+        var line = new Border { Style = Resource<Style>("Hairline") };
+        Grid.SetColumn(line, 1);
+        grid.Children.Add(line);
+        return grid;
     }
 
     private static void Reset(Grid grid)
@@ -567,6 +592,14 @@ public sealed partial class DisplayAnalysisView : UserControl
         grid.Children.Add(element);
     }
 
+    private static void Put(Grid grid, FrameworkElement element, int row, int column, int span)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        Grid.SetColumnSpan(element, span);
+        grid.Children.Add(element);
+    }
+
     private static void AddRow(Grid grid, params FrameworkElement[] cells)
     {
         int row = grid.RowDefinitions.Count;
@@ -579,15 +612,17 @@ public sealed partial class DisplayAnalysisView : UserControl
         if (value is not null) Detail(panel, label, Value(value));
     }
 
+    // A definition row: fixed label column, value column, and a hairline that keeps the list readable at any length.
     private static void Detail(StackPanel panel, string label, FrameworkElement content)
     {
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        var grid = new Grid { ColumnSpacing = 12, Padding = new(0, 7, 0, 7) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(content, 1);
         grid.Children.Add(Label(label));
         grid.Children.Add(content);
         panel.Children.Add(grid);
+        panel.Children.Add(new Border { Style = Resource<Style>("Hairline"), Margin = new(0) });
     }
 
     private FrameworkElement Chips(IEnumerable<string> values)
@@ -599,9 +634,9 @@ public sealed partial class DisplayAnalysisView : UserControl
     }
 
     private static T Resource<T>(string key) => (T)Application.Current.Resources[key];
-    private static TextBlock Header(string text) => new() { Text = text, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Resource<Brush>("TextFillColorSecondaryBrush") };
+    private static TextBlock Header(string text) => new() { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Resource<Brush>("InkTertiaryBrush") };
     private static TextBlock Label(string text) => new() { Text = text, Style = Resource<Style>("DetailLabel") };
     private static TextBlock Value(string text) => new() { Text = text, Style = Resource<Style>("DetailValue") };
-    private static TextBlock Muted(string text) => new() { Text = text, Style = Resource<Style>("DetailValue"), Foreground = Resource<Brush>("TextFillColorSecondaryBrush") };
-    private static TextBlock Blank() => new() { Text = "—", Style = Resource<Style>("DetailValue"), Foreground = Resource<Brush>("TextFillColorTertiaryBrush") };
+    private static TextBlock Mono(string text) => new() { Text = text, Style = Resource<Style>("MonoValue") };
+    private static TextBlock Muted(string text) => new() { Text = text, Style = Resource<Style>("DetailValue"), Foreground = Resource<Brush>("InkTertiaryBrush") };
 }

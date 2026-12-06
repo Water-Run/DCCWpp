@@ -26,10 +26,11 @@
       <Button x:Name="FullScreenButton" Grid.Column="1" Content="{Binding Text[FullScreen]}" Click="FullScreenClicked" />
     </Grid>
     <ScrollViewer x:Name="StepScroll" Grid.Row="1" IsTabStop="True" HorizontalScrollBarVisibility="Disabled" Padding="24,2,24,16"
+                  FocusVisualPrimaryThickness="0" FocusVisualSecondaryThickness="0"
                   SizeChanged="StepScrollSizeChanged">
       <StackPanel Spacing="14">
         <StackPanel x:Name="PreparationControls" Spacing="14">
-          <Border Style="{StaticResource Card}">
+          <Border Style="{StaticResource Panel}">
             <StackPanel Spacing="8">
               <ComboBox x:Name="DisplayPicker" Header="{Binding Text[Display]}"
                         HorizontalAlignment="Stretch" SelectionChanged="DisplayChanged" AutomationProperties.Name="{Binding Text[Display]}">
@@ -131,7 +132,7 @@
       </StackPanel>
     </ScrollViewer>
     <Border Grid.Row="2" Margin="24,0,24,0" Padding="0,8,0,12"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,1,0,0">
       <StackPanel Spacing="8">
         <InfoBar x:Name="Outcome" IsOpen="False" IsClosable="True" Severity="Informational">
           <InfoBar.ActionButton>
