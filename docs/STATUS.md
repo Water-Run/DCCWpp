@@ -2,6 +2,16 @@
 
 验收条目保留测试时使用的构建 ID。历史合并前的构建 ID 对应当时的包和 CI 记录。
 
+## 2026-12-07 · 显示器分析无数据说明与读取链路核对
+
+- 分析页缺少声明数据时给出原因说明，不再只留横杠：分别说明 Windows 未存储该显示器 EDID、EDID 未声明基色、未选中 ICC 配置文件、配置文件无法读取，远程会话再追加虚拟显示器提示。三语文案目录新增 `AnalysisNoticeTitle`、`AnalysisNoticeNoEdid`、`AnalysisNoticeEdidNoPrimaries`、`AnalysisNoticeNoProfile`、`AnalysisNoticeProfileUnreadable`、`AnalysisNoticeRemote`。
+- ICC 详细信息在配置文件无法读取时改用同一条说明，不再显示“无法读取显示器数据”。
+- 读取链路核对：本机会话为 RDP（`rdp-tcp#0`），活动目标的显示器路径是 `\\?\DISPLAY#Default_Monitor#1&c528b8a&0&UID256#…`，注册表该项存在但 EDID 为 0 字节；`ColorProfileGetDisplayDefault` 对该目标返回无关联（`profileQueryStatus: not-found`）。全横杠来自两个来源本身没有数据，不是枚举、目标键映射或路径校验的缺陷。
+- 真实数据核对：注册表中三台物理显示器（BOE1600、CSO1626、RTK1400）的 EDID 经应用自身的 `WindowsMonitorIdentity.ReadEdid` 按构造的显示器路径读回，字节与注册表一致；`DisplayAnalysis.Create` 解析出基色、白点、色温与五个参考色域的覆盖率与面积比。系统颜色目录中已安装的 ICC（`CalibratedDisplayProfile-1/3/7.icc`、`sRGB Color Space Profile.icm`）经 `InstalledProfileReader.ReadBytes` 与 `IccColorimetry.Read` 解析成功。
+- 渲染核对：用本机真实 EDID（CSO1626，384 字节）与已安装 ICC（`CalibratedDisplayProfile-1.icc`）临时注入分析页截图确认，统计磁贴、覆盖率表、白点表、原色坐标、色度图上的 EDID 与 ICC 三角及 R/G/B 标签、EDID 与 ICC 明细均正确出数。注入代码仅用于本地诊断，已从仓库移除；截图保存在本机 `artifacts/screenshots-v5-real/` 与 `artifacts/screenshots-v6-final/`。
+- 验证：`./scripts/Build.ps1 -Test -Configuration Debug` 通过 327 项核心测试与 243 项 Windows 模拟工作进程测试，CLI 发布与 WinUI 构建成功；`./scripts/Build.ps1 -Configuration Release -Package` 成功。沙盒验收：`Test-PackageInSandbox.ps1 -StandardUser` 在 build 26100 的 Windows Sandbox 中通过，标准用户安装 0.2.0.0 x64 开发包，别名以包身份运行，CLI 契约版本为 1，启动任务默认禁用，卸载完成；沙盒来宾没有交互桌面，向导交接报告 `wizard_desktop_unavailable`。自动化检查没有改动真实显示设置。
+- 未验证：物理显示器在交互式会话中的实时读取（本会话为远程会话，活动显示是虚拟显示器）；沙盒装包后的界面冷启动；其他 DPI 与三语实机文案。
+
 ## 2026-12-06 · 界面重做为中性仪器风格
 
 - 界面统一为中性仪器风格：固定深色灰阶表面、细线结构、强调色为中性高亮，颜色只用于数据（EDID 琥珀、ICC 蓝、原色点）和 Windows 语义色。去掉渐变、品牌色和 Mica 背景，避免壁纸色干扰色彩判断。标题栏与主页抬头改用项目现成的 `Assets/Square44x44Logo.png`，不再手绘光谱标记。
