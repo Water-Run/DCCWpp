@@ -50,6 +50,7 @@ dccwpp --help --json
 dccwpp capabilities --json
 dccwpp status --json
 dccwpp displays list --json
+dccwpp displays gamut [--display <display-id>] --json
 dccwpp wizard open --display <display-id> --preset <preset-uuid> --dry-run --json
 dccwpp wizard open --display <display-id> --preset <preset-uuid> --json
 dccwpp displays snapshot --json
@@ -84,6 +85,22 @@ dccwpp bindings restore --dry-run --json
 ```
 
 `--data-dir <directory>` 指定存储目录，默认是 `%LOCALAPPDATA%/DCCW++`。包内 GUI 与 CLI 使用同一存储环境。导入只加入预设库，导出会保护已有文件和预设库中的记录。
+
+### 显示器声明色度
+
+`displays gamut` 读取每个已连接显示器的 EDID 和 Windows 当前选用的 ICC，输出声明的原色、白点和色域覆盖。命令为只读，不改动显示状态。不带 `--display` 时返回数组；带 `--display <display-id>` 时返回单个对象，显示器未连接时返回 `not_found` 和退出码 3。
+
+`basis` 固定为 `declared`：所有坐标都来自 EDID 或 ICC 文件，不是对面板的测量。EDID 或 ICC 字节为空时，`edid`、`profileName`、`profileColorimetry` 为 `null`。文件存在但无法解析时，`edid.status` 或 `profileColorimetry.status` 报告 `truncated` 或 `invalid`。没有可用原色时，`edidGamut` 或 `profileGamut` 为 `null`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `edidGamut`、`profileGamut` | `source`（`edid` 或 `icc`）、`primaries`、`area`、`coverage`、`white` |
+| `coverage[]` | `standard`、`coverage`（参考色域落在显示器色域内的比例）、`areaRatio`（显示器色域面积与参考色域面积之比） |
+| `white` | `chromaticity`、`kelvin`、`duv`、`inRange`、`nearestIlluminant`、`deltaUvToNearest`、`deltaUvToD65` |
+| `edid` | 制造商、型号、序列号、版本、尺寸、Gamma、首选时序、色度扩展和 HDR 元数据；`status` 为 `read`、`truncated` 或 `invalid` |
+| `profileColorimetry` | ICC 声明的原色、适应方式、媒体白点、亮度和传递曲线；`status` 为 `read`、`matrix-missing`、`lut-profile`、`not-display`、`truncated` 或 `invalid` |
+
+`coverage[].standard` 的取值为 `srgb`、`adobe-rgb`、`dci-p3`、`ntsc`、`rec2020`。字段名和取值不随界面语言变化。
 
 ### 从 Agent 交接到校准向导
 

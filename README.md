@@ -6,8 +6,10 @@ DCCW++ is a native WinUI 3 display color calibration app for Windows 11. It aims
 
 ## Development status
 
-**0.2 is the current development milestone.** The SDR wizard, timed preview and recovery, ICC save and undo, preset exchange, sign-in restoration, and Agent CLI are implemented. The Microsoft Store release is pending.
+**0.2 is the current development milestone.** The SDR wizard, timed preview and recovery, ICC save and undo, preset exchange, sign-in restoration, and Agent CLI are implemented. The app opens on a single home page and drills down into each tool instead of using a side navigation bar, and a display analysis page reports the colorimetry a display declares. The Microsoft Store release is pending.
 
+- Open the app on a single home page and drill into each tool. A breadcrumb in the title bar returns to the previous level, and keyboard focus stays on the page you opened.
+- Read the colorimetry a display declares: EDID and ICC primaries, white point, correlated color temperature, and coverage against sRGB, Adobe RGB, DCI-P3, NTSC, and Rec. 2020. The CIE 1931 diagram plots the display gamut against those standards and reads out coordinates under the pointer. Every coordinate is a declared value from the EDID or the ICC profile, not a measurement of the panel.
 - Select a display and step through gamma, brightness, contrast, grayscale color balance, and before/after comparison. When the wizard is idle, it refreshes the display list after a Windows display notification or when you return to it. It keeps a verifiable selection or prompts you to choose again. Step navigation and calibration actions stay visible as the reference content scrolls. Inspect near-black and near-white patches, compare the curves in full screen, or skip hardware controls. The app can open Windows ClearType tuning after calibration.
 - Use **Identify display** to briefly show the selected monitor’s name and the display ID reported by the CLI. The marker leaves keyboard focus where it was. Identification is available for independent display paths while the wizard has no active preview.
 - Adjust gamma and RGB balance while the reference pattern fills the selected display. The sliders and number fields share their values with the wizard. Before starting calibration, these values are a draft. During a preview, full-screen edits use the same timed calibration session.
@@ -25,6 +27,8 @@ The SDR curve backend requires an independent display in SDR and checks for MHC2
 Settings shows when the last automatic restore check ran, what triggered it, and why the selected display was skipped or still needs recovery. If Windows cannot read the sign-in task state, the monitor waits for Windows to confirm permission before processing the queued event. Refresh restore results to read the latest report.
 
 Display calibration and ICC preview require a local Windows session. In Remote Desktop, DCCW++ keeps reference patterns and presets available and reports `remote_session_blocked` for display previews. Windows Display Color Calibration also requires a local session.
+
+The home page, the single-page shell, and the display analysis page were reviewed with local screenshots at 200% scaling on the development build. They are newer than the verified checkpoint below, and no instrument measurement was used for any reported coordinate.
 
 ### Verified development checkpoint
 
@@ -110,7 +114,7 @@ Save `calibration capture --json` output before and after a test. Use `dccwpp.ex
 | --- | --- |
 | `DccwPlus.Core` | Calibration transactions, presets, storage, and localization |
 | `DccwPlus.Windows` | Display discovery, ICC and gamma backends, recovery hosts, and startup integration |
-| `DccwPlus.App` | WinUI 3 wizard, settings, and MSIX manifest |
+| `DccwPlus.App` | WinUI 3 home page, display analysis, calibration wizard, settings, and MSIX manifest |
 | `DccwPlus.Cli` | Command-line entry point for users, scripts, and agents |
 | `DccwPlus.Core.Tests` | Tests for data validation, calibration state, and recovery |
 | `DccwPlus.Windows.Tests` | Preview-worker and command coordination tests with a simulated display backend |
@@ -122,6 +126,6 @@ Save `calibration capture --json` output before and after a test. Use `dccwpp.ex
 
 ## License and references
 
-DCCW++ is licensed under [GPL-3.0-only](LICENSE). MSIX packages include third-party notices. The [Store runbook](docs/STORE.md) describes how to build both architectures from an archived source snapshot and record checksums for development MSIX files or Store uploads. Bundled photographs will have separate attribution and license records.
+DCCW++ is licensed under [GPL-3.0-only](LICENSE). MSIX packages include third-party notices, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records the CIE 1931 colour-matching data and its CC BY-SA 4.0 license. The [Store runbook](docs/STORE.md) describes how to build both architectures from an archived source snapshot and record checksums for development MSIX files or Store uploads. Bundled photographs will have separate attribution and license records.
 
 The UI follows [WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) conventions. [RunOnce](https://github.com/Water-Run/RunOnce) is the reference for Microsoft Store packaging, and Clash# is a reference for language selection and fallback. DCCW++ uses its own implementation and runs independently of these apps and `dccw.exe`.
